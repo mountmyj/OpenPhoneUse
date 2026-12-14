@@ -12,6 +12,7 @@ import android.content.pm.PackageManager
 import android.graphics.drawable.Icon
 import android.net.Uri
 import android.os.Build
+import android.provider.Settings
 import android.util.Log
 import com.phoneuse.R
 import com.phoneuse.app.ChatCard
@@ -43,6 +44,7 @@ object Notifier {
         DAILY_SUMMARY("phoneuse_daily_summary", NotificationManager.IMPORTANCE_DEFAULT, "Today's summary", "오늘 요약"),
         NUDGES("phoneuse_nudges", NotificationManager.IMPORTANCE_DEFAULT, "Smart nudges", "알아서 챙기기"),
         REMINDERS("phoneuse_reminders", NotificationManager.IMPORTANCE_HIGH, "Reminders", "알림", quietable = false),
+        KEEPER("phoneuse_keeper", NotificationManager.IMPORTANCE_HIGH, "Accessibility", "접근성 유지"),
         ;
 
         val label: String get() = tr(en, ko)
@@ -52,6 +54,8 @@ object Notifier {
     const val TAG_ROUTINE_RESULT = "routine_result"
     private const val TAG_NEEDS_OK = "needs_ok"
     private const val TAG_PROGRESS = "progress"
+    private const val TAG_KEEPER = "accessibility_keeper"
+    private const val KEEPER_ID = 1
     private const val GROUP_RESULTS = "com.phoneuse.RESULTS"
     private const val RESULTS_SUMMARY_ID = 0
     private val retiredChannelGone = AtomicBoolean(false)
@@ -321,6 +325,32 @@ object Notifier {
     }
 
     fun cancelProgress(context: Context) = cancel(context, TAG_PROGRESS, 0)
+
+    // ---- accessibility keeper ---------------------------------------------------------------------
+
+    /**
+     * The accessibility service the system turned off and the keeper could not turn back on. Tapping opens the
+     * system's accessibility screen (a tap in the shade may start an activity from the background); the keeper
+     * cancels it once the service is back. Posted at most once per process (see AccessibilityKeeper).
+     */
+    fun accessibilityOff(context: Context): Boolean {
+        if (!canPost(context)) return false
+        val tap = PendingIntent.getActivity(
+            context,
+            0,
+            Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+        )
+        val builder = builder(context, Channel.KEEPER)
+            .setContentTitle(tr("Accessibility service was turned off", "접근성 서비스가 꺼졌어요", "无障碍服务已断开"))
+            .setContentText(tr("Tap to turn it back on.", "눌러서 다시 켜 주세요.", "点此重新开启。"))
+            .setCategory(Notification.CATEGORY_ERROR)
+            .setAutoCancel(true)
+            .setContentIntent(tap)
+        return post(context, TAG_KEEPER, KEEPER_ID, builder.build())
+    }
+
+    fun cancelAccessibilityOff(context: Context) = cancel(context, TAG_KEEPER, KEEPER_ID)
 
     // ---- buttons ---------------------------------------------------------------------------------
 

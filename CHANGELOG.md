@@ -4,6 +4,8 @@ All notable changes to OpenPhoneUse are listed here, newest first. The format fo
 
 ## [Unreleased]
 
+- **Accessibility stays on**: while a task runs, a foreground service keeps the app alive, and if the system drops the accessibility service a keeper turns it back on through Shizuku within seconds, so the task continues instead of stopping. Without Shizuku, a notification and a chat banner offer one tap to restore; the app checks again after a reboot and every 15 minutes. **Settings › Phone control › Keep accessibility on** (on by default) turns the automatic part off. The permissions screen now shows how to allow autostart on vivo, Xiaomi, Huawei, OPPO and Samsung.
+
 - **Clearer failures**: a run that stops now shows a card with a one-line reason, expandable technical details (code, provider, model, HTTP status, steps done, exception) and the next action: turn on accessibility, open settings, or retry. Retrying a task with steps resumes its checkpoint; retrying a chat re-runs the last message without adding it twice. A live accessibility service is never reported as off, including when only the control overlay was refused. **Settings → About → Diagnostics** copies a report with app/device facts, permissions, provider and recent events, without screen text, chats or API keys.
 
 - **Proxy and model setup**: the app follows the phone's HTTP proxy by default, so a local relay keeps working; **Settings → Phone control → Use the phone's HTTP proxy** turns it off for a direct connection, and a proxy that is down is named in the error. A second Qwen preset covers the China platform (`dashscope.aliyuncs.com`), and Qwen/DeepSeek model suggestions appear when a compatible server does not list its models.

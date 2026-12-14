@@ -24,8 +24,10 @@ import com.phoneuse.service.PhoneUseAccessibilityService
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 
 /**
  * What [OverlaySession.engage] achieved, so the run can name the real cause: the overlay is up, there was no live
@@ -151,6 +153,16 @@ internal class OverlaySession(private val onStop: () -> Unit, private val onStee
         guarded("setBlocking") { manager.setBlocking(false) }
     }
 
+    /**
+     * The system's connection came back after a drop: the overlay died with it, so release what is left of it and
+     * show a fresh one on the instance connected now (its own [PhoneUseAccessibilityService.onServiceConnected] has
+     * already rebuilt the manager).
+     */
+    suspend fun reattach(conversationId: Long, firstLine: String): EngageResult {
+        releaseNow()
+        return engage(conversationId, firstLine)
+    }
+
     /** Releases without lingering; safe from any thread and safe to call twice. */
     fun releaseNow() {
         val manager = overlay ?: return
@@ -186,8 +198,21 @@ internal class OverlaySession(private val onStop: () -> Unit, private val onStee
  * Screen reads and actions wait while the dock's voice input has the speech screen in front.
  */
 internal object LiveDeviceController : DeviceController {
-    private fun device(): DeviceController =
-        PhoneUseAccessibilityService.instance?.controller ?: throw ServiceUnavailableException()
+    private fun live(): PhoneUseAccessibilityService? =
+        PhoneUseAccessibilityService.instance?.takeIf { it.isConnectionLive() }
+
+    /** For the non-suspending planning calls: fail at once rather than wait out a drop. */
+    private fun deviceNow(): DeviceController =
+        live()?.controller ?: throw ServiceUnavailableException()
+
+    private suspend fun device(): DeviceController {
+        live()?.let { return it.controller }
+        // The keeper turns the service back on within a few seconds: wait out a short drop instead of failing a run.
+        withTimeoutOrNull(SERVICE_WAIT_MS) {
+            PhoneUseAccessibilityService.connected.first { live() != null }
+        }
+        return live()?.controller ?: throw ServiceUnavailableException()
+    }
 
     /** For reads: waits out voice input, then reads the screen as it is now. */
     private suspend fun ready(): DeviceController {
@@ -212,8 +237,8 @@ internal object LiveDeviceController : DeviceController {
         readyToAct().swipe(x1, y1, x2, y2, durationMs)
     override suspend fun pinch(x: Int, y: Int, zoomIn: Boolean, durationMs: Long): Boolean =
         readyToAct().pinch(x, y, zoomIn, durationMs)
-    override fun planRotate(x: Int, y: Int, degrees: Int, spreadPx: Int?) = device().planRotate(x, y, degrees, spreadPx)
-    override fun planTwoFingerSwipe(x1: Int, y1: Int, x2: Int, y2: Int) = device().planTwoFingerSwipe(x1, y1, x2, y2)
+    override fun planRotate(x: Int, y: Int, degrees: Int, spreadPx: Int?) = deviceNow().planRotate(x, y, degrees, spreadPx)
+    override fun planTwoFingerSwipe(x1: Int, y1: Int, x2: Int, y2: Int) = deviceNow().planTwoFingerSwipe(x1, y1, x2, y2)
     override suspend fun executeTwoFinger(plan: TwoFingerGesture, durationMs: Long) =
         readyToAct().executeTwoFinger(plan, durationMs)
     override suspend fun setText(node: UiNode, text: String): Boolean = readyToAct().setText(node, text)
@@ -229,6 +254,8 @@ internal object LiveDeviceController : DeviceController {
         ready().settleAfterAction(baseline, kind)
     override suspend fun settleQuick(baseline: String?, kind: SettleKind): QuickSettle =
         ready().settleQuick(baseline, kind)
+
+    private const val SERVICE_WAIT_MS = 6_000L
 
     /** Read without waiting for voice input: the speculation watch must not hold up while the user speaks. */
     override suspend fun screenHash(): Int? = device().screenHash()

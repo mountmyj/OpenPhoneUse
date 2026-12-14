@@ -10,6 +10,9 @@
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
     <uses-permission android:name="android.permission.WAKE_LOCK" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <!-- The run's keeper: a foreground service while a task runs, so the accessibility binding survives. -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
     <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
     <!-- Asked for only when get_location is first used. -->
     <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
@@ -105,6 +108,15 @@
             <meta-data
                 android:name="android.accessibilityservice"
                 android:resource="@xml/accessibility_config" />
+        </service>
+        <!-- Keeps the process and the accessibility connection alive while a task runs (app/RunForegroundService). -->
+        <service
+            android:name=".app.RunForegroundService"
+            android:exported="false"
+            android:foregroundServiceType="specialUse">
+            <property
+                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="Keeps the accessibility service connected while an agent task runs." />
         </service>
         <service
             android:name=".assist.PhoneUseVoiceService"

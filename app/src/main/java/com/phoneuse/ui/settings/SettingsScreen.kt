@@ -203,6 +203,7 @@ fun SettingsScreen(
     val confirmSend by settings.confirmSend.collectAsState(true)
     val riskJudge by settings.riskJudge.collectAsState(true)
     val useSystemProxy by settings.useSystemProxy.collectAsState(true)
+    val autoKeepAlive by settings.autoKeepAlive.collectAsState(SettingsStore.DEFAULT_AUTO_KEEP_ALIVE)
     val understand by settings.understandNotifications.collectAsState(true)
     val assistAction by settings.assistAction.collectAsState(SettingsStore.DEFAULT_ASSIST_ACTION)
     val speed by settings.controlSpeed.collectAsState(ControlSpeed.NORMAL)
@@ -334,6 +335,15 @@ fun SettingsScreen(
                     tr("For a proxy or relay app on this phone. Off: connect directly.", "이 폰의 프록시·중계 앱을 거쳐 연결해요. 끄면 직접 연결해요."),
                     useSystemProxy,
                 ) { v -> scope.launch { settings.setUseSystemProxy(v) } }
+                SwitchRow(
+                    tr("Keep accessibility on", "접근성 자동 유지", "自动维持无障碍"),
+                    tr(
+                        "Turns the service back on when the system drops it (needs Shizuku), or tells you with one tap to restore. Off: nothing is done for you",
+                        "시스템이 끄면 접근성 서비스를 다시 켜요(Shizuku 필요). 안 되면 한 번 눌러 복구하라고 알려 줘요. 끄면 아무것도 하지 않아요",
+                        "系统断开后自动重新开启（需要 Shizuku）；做不到时通知你一键恢复。关闭后不做任何处理",
+                    ),
+                    autoKeepAlive,
+                ) { v -> scope.launch { settings.setAutoKeepAlive(v) } }
                 ValueRow(tr("Press and hold side button", "측면 버튼 길게 누르기"), label(ASSIST_LABELS, assistAction), onClick = { choice = Choice.ASSIST })
                 ValueRow(tr("Control speed", "조작 속도"), label(SPEED_LABELS, speed), onClick = { choice = Choice.SPEED })
                 ValueRow(tr("Task step limit", "작업 단계 한도"), label(STEP_LIMIT_LABELS, stepLimit), onClick = { choice = Choice.STEP_LIMIT })
@@ -1200,6 +1210,7 @@ private fun PermissionsPage(
                     PermissionRow(p, first = i == 0) { Permissions.open(context, p.key) }
                 }
             }
+            OemAutostartCard()
         }
     }
 }
@@ -1264,6 +1275,41 @@ private fun ShizukuCard(
                 }
             }
         }
+    }
+    RowDivider(false)
+}
+
+/**
+ * The system's own background limits (not a permission the app can be granted): OEM autostart and battery screens
+ * the user has to allow by hand. Vivo disconnects accessibility for an app it considers idle.
+ */
+@Composable
+private fun OemAutostartCard() {
+    val c = pu
+    val context = LocalContext.current
+    Column(
+        Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Text(
+            tr("Keep it running in the background", "백그라운드에서 계속 실행하기", "让系统不要杀掉 OpenPhoneUse"),
+            fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = c.text,
+        )
+        Text(
+            tr(
+                "Some phones disconnect accessibility when the app is in the background. Allow OpenPhoneUse to start on its own: vivo iManager › App management › Permission › Autostart; Xiaomi Settings › Apps › Permissions › Autostart; Huawei Settings › Apps › App launch › OpenPhoneUse › Manage manually; OPPO Settings › Battery › App freeze › OpenPhoneUse off; Samsung Settings › Battery › Background usage limits › Never sleeping apps.",
+                "일부 폰은 앱이 백그라운드에 있으면 접근성을 끊어요. OpenPhoneUse가 스스로 시작하도록 허용해 주세요: vivo iManager › 앱 관리 › 권한 › 자동 시작; 샤오미 설정 › 앱 › 권한 › 자동 시작; 화웨이 설정 › 앱 › 앱 시작 › OpenPhoneUse › 직접 관리; OPPO 설정 › 배터리 › 앱 정지 › OpenPhoneUse 끄기; 삼성 설정 › 배터리 › 백그라운드 사용 제한 › 절전 예외 앱.",
+                "部分手机在后台会断开无障碍。请允许 OpenPhoneUse 自启动：vivo i管家 › 应用管理 › 权限管理 › 自启动；小米 设置 › 应用设置 › 授权管理 › 自启动；华为 设置 › 应用 › 应用启动管理 › 手动管理；OPPO 设置 › 电池 › 应用速冻 › 关闭；三星 设置 › 电池 › 后台使用限制 › 从不休眠的应用。",
+            ),
+            fontSize = 12.5.sp,
+            lineHeight = 18.sp,
+            color = c.textSub,
+        )
+        PuButton(
+            tr("Open autostart settings", "자동 시작 설정 열기", "打开自启动设置"),
+            { Permissions.openAutostart(context) },
+            height = 40.dp, radius = 12.dp, fontSize = 14,
+        )
     }
     RowDivider(false)
 }

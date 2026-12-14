@@ -226,6 +226,8 @@ class RoutineBootReceiver : BroadcastReceiver() {
             } catch (e: Exception) {
                 Log.e("Routines", "resync failed", e)
             }
+            // The system may have turned accessibility off; offer one tap to restore (Shizuku is not up yet).
+            if (force) com.phoneuse.service.AccessibilityKeeper.onBoot(context)
             // The daily summary's alarm is set for a wall-clock time too.
             try {
                 com.phoneuse.app.DailySummary.schedule(context, com.phoneuse.app.AppGraph.settings.summaryMinute.first())

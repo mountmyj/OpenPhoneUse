@@ -141,6 +141,14 @@ object AppGraph {
             log = { android.util.Log.w("Connectors", it) },
         )
         runner = AgentRunner(app, settings, http, chats, uiVisible, usage, memories, memories, SqliteConversationSearch(app), connectors, routes = memories)
+        // While a task runs, a foreground service keeps the process (and the accessibility connection) alive.
+        scope.launch {
+            runner.running.collect { running ->
+                if (running) RunForegroundService.start(app) else RunForegroundService.stop(app)
+            }
+        }
+        // Turns the accessibility service back on when the system drops it (Settings "Keep accessibility on").
+        com.phoneuse.service.AccessibilityKeeper.start(app)
         // A run the previous process died in left its question unanswered: say so in that conversation,
         // unless it can be resumed instead (the chat offers that from its checkpoint).
         val startedAt = System.currentTimeMillis()

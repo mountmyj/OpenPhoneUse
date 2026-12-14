@@ -18,8 +18,11 @@ import com.phoneuse.screen.CompressedScreen
 import com.phoneuse.screen.ScreenSnapshot
 import com.phoneuse.screen.TreeCompressor
 import com.phoneuse.screen.UiNode
+import com.phoneuse.service.PhoneUseAccessibilityService
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
@@ -354,7 +357,10 @@ class ToolExecutor(
             onFact(e.fact)
             screenResult("STOPPED: $STALE Nothing was done.", e.fresh).copy(fact = e.fact)
         } catch (e: ServiceUnavailableException) {
-            throw e
+            // The keeper turns the service back on within a few seconds: wait it out and let the model look again
+            // instead of ending the whole run over a drop the app is already repairing.
+            if (!serviceBack()) throw e
+            error("the accessibility service reconnected; look at the screen again before repeating the step.")
         } catch (e: CancellationException) {
             throw e
         } catch (e: ArgException) {
@@ -1093,7 +1099,10 @@ class ToolExecutor(
                 finalScreen = e.fresh
                 break
             } catch (e: ServiceUnavailableException) {
-                throw e
+                if (!serviceBack()) throw e
+                stop = ActionFact.Failed
+                lines += "$n. $tool: ERROR: the accessibility service reconnected; look at the screen again before repeating the step."
+                break
             } catch (e: CancellationException) {
                 throw e
             } catch (e: ArgException) {
@@ -1324,6 +1333,11 @@ class ToolExecutor(
 
     private fun error(reason: String) = ToolResult("ERROR: $reason", null, null, null, fact = ActionFact.Failed)
 
+    /** The keeper turns the accessibility service back on within a few seconds: wait for it before failing a step. */
+    private suspend fun serviceBack(): Boolean = withTimeoutOrNull(SERVICE_BACK_WAIT_MS) {
+        PhoneUseAccessibilityService.connected.first { it }
+    } != null
+
     private fun cancelled() = ToolResult("CANCELLED by user", null, null, null, fact = ActionFact.Declined)
 
     private fun interruptedSinceRead(): Boolean = seenInterruptions.let { it != null && it != device.interruptions() }
@@ -1351,6 +1365,9 @@ class ToolExecutor(
         private const val MAX_MARKS = 120
 
         private const val PROTECTED_RETRY_MS = 400L
+
+        /** How long a step may wait for a dropped accessibility connection before the run counts it as lost. */
+        private const val SERVICE_BACK_WAIT_MS = 6_000L
         private const val CAPTURE_FAILED = "Screen capture failed. Call get_screen to check again before acting."
 
         /** In place of the screen of an app that blocks screen capture. */

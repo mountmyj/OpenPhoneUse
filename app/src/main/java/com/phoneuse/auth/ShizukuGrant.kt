@@ -18,6 +18,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
@@ -36,6 +37,8 @@ object ShizukuGrant {
     private const val MANAGER_PACKAGE = "moe.shizuku.manager"
     private const val SETUP_URL = "https://shizuku.rikka.app/guide/setup/"
     private const val BIND_TIMEOUT_MS = 8_000L
+    private const val REPAIR_WAIT_MS = 2_000L
+    private const val REBIND_DELAY_MS = 300L
 
     /** What one line of the setup screen reports. */
     enum class Step { ACCESSIBILITY, NOTIFICATION_ACCESS, BATTERY, RUNTIME }
@@ -96,6 +99,25 @@ object ShizukuGrant {
         if (written.ok) run(ShizukuCommands.accessibilityEnabled())
         val ok = awaitComponent(context, ShizukuCommands.ACCESSIBILITY_SERVICES, component)
         return Outcome(Step.ACCESSIBILITY, ok, if (ok) "" else written.output.ifBlank { "not enabled" })
+    }
+
+    /**
+     * Turns the accessibility service back on from the shell after the system dropped it, and waits for it to
+     * connect (AccessibilityKeeper). A service that is still listed but unbound is taken out of the list and put
+     * back, because writing the same value changes nothing. False when Shizuku is unavailable or it did not connect.
+     */
+    suspend fun repairAccessibility(context: Context): Boolean = withContext(Dispatchers.IO) {
+        if (!permitted()) return@withContext false
+        val component = ComponentName(context, PhoneUseAccessibilityService::class.java).flattenToString()
+        val read = run("settings get secure ${ShizukuCommands.ACCESSIBILITY_SERVICES}")
+        if (!read.ok) return@withContext false
+        if (hasComponent(context, ShizukuCommands.ACCESSIBILITY_SERVICES, component)) {
+            run(ShizukuCommands.putSecure(ShizukuCommands.ACCESSIBILITY_SERVICES, ShizukuCommands.without(read.output, component)))
+            delay(REBIND_DELAY_MS)
+        }
+        run(ShizukuCommands.putSecure(ShizukuCommands.ACCESSIBILITY_SERVICES, ShizukuCommands.append(read.output, component)))
+        run(ShizukuCommands.accessibilityEnabled())
+        withTimeoutOrNull(REPAIR_WAIT_MS) { PhoneUseAccessibilityService.connected.first { it } } != null
     }
 
     private suspend fun grantNotificationAccess(context: Context): Outcome {

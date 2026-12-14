@@ -20,6 +20,7 @@ class PhoneUseApp : Application() {
         }
         AppGraph.init(this)
         com.phoneuse.app.Diagnostics.init(this)
+        com.phoneuse.service.AccessibilityKeeperWorker.ensure(this)
         com.phoneuse.understand.UnderstandScheduler.ensureSweep(this)
     }
 

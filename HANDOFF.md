@@ -2,17 +2,17 @@
 
 > 用途：新开对话继续开发。最后更新：2026-12-14。
 > 仓库：`G:\PhoneApp\openphone`（`joungminsung/OpenPhoneUse`，MIT）
-> 当前提交：以 `git log -1` 为准；第 4 项功能提交 `9ebe42f`；基线 `bb6aec9`；上游基线 `474af3d`。
+> 当前提交：以 `git log -1` 为准；第 4 项功能提交 `9ebe42f`；第 5 项功能提交见 `git log` 的 `feat: keep accessibility on and resume runs across drops`；基线 `bb6aec9`；上游基线 `474af3d`。
 
 ---
 
 ## 0. 当前状态（先看这里）
 
-- 已完成：第 1 项一键授权、第 2 项步数上限、第 3 项断点续跑、第 4 项详细错误信息与诊断。
+- 已完成：第 1 项一键授权、第 2 项步数上限、第 3 项断点续跑、第 4 项详细错误信息与诊断、第 5 项自动维持无障碍。
 - 工作区干净；真机已安装 **0.0.11 debug**。
-- 真机：vivo V1916A / Android 11（SDK 30），USB `a0d33cc1`；无障碍已开启。
+- 真机：vivo V1916A / Android 11（SDK 30），USB `a0d33cc1`；无障碍已开启；“自动维持无障碍”开关为开。
 - 模型：OpenAI 兼容 · `dashscope.aliyuncs.com` · `deepseek-v4.1-flash-1017`。**不要改配置，不要动已保存的 key。**
-- 下一项：**第 5 项 自动维持无障碍**（第 4 节）；完成后做第 3 项的完整续跑验收。
+- 下一项：第 3 项“续跑到结束”的完整真机验收（第 5 项已具备条件），然后第 6、7 项。
 - 第 4 项唯一未真机复现的分支：`OVERLAY_FAILED`（服务在线但系统拒绝浮窗），由单测和代码审查覆盖。
 
 ---
@@ -127,8 +127,36 @@ adb install -r app\build\outputs\apk\debug\app-debug.apk
 - **未真机复现**：`OVERLAY_FAILED`（服务在线但系统拒绝浮窗）只能靠映射单测和代码审查覆盖。
 - **未做**：错误卡“复制诊断”的剪贴板回读；诊断页展示的内容已逐项核对（无 key/消息/屏幕文字）。
 
-### 2.6 验证状态
+### 2.6 自动维持无障碍（第 5 项）
 
+- 运行中掉线自动恢复：
+  - 任务运行时前台服务（`RunForegroundService`，`specialUse`）保活进程；掉线后 Watchdog 等 2 秒，Shizuku 可用就重写 `enabled_accessibility_services`（已列出时先移除再写回以强制重绑）+ `accessibility_enabled 1`，最多等 2 秒校验。
+  - 任务不再因短暂掉线直接失败：运行中的连接监视器给 8 秒恢复窗口，恢复后重建浮窗（`OverlaySession.reattach`）；掉线期间正在执行的步骤会最多等 6 秒（`ToolExecutor.serviceBack`），服务回来后给模型一个 ERROR 结果并继续，而不是结束整个任务；需要设备时 `engage()` 会先尝试修复。
+  - 真机实测：掉线后 0.4–2.3 秒恢复；两次长任务中途掉线均继续跑完（`FINISHED`，无失败卡）。
+- 无 Shizuku / 修复失败：
+  - 固定 id 通知“无障碍服务已断开 / 点此重新开启”，点击直接进系统无障碍页；聊天页底部横条“无障碍已断开：任务会中途停下 · 去开启”。恢复后通知和横条自动消失。
+- 后台与开机检查：
+  - WorkManager 每 15 分钟检查一次（不调模型）；系统列表里仍启用但没连接就修复，用户从系统设置关掉的不再自动打开。
+  - `MY_PACKAGE_REPLACED` / 开机后等 10 秒检查，只发“一键恢复”通知（不静默修复，重启后 Shizuku 通常没启动）。
+- 设置：手机控制 → **自动维持无障碍**（默认开）；关闭后不修复、不发通知。
+- 权限页底部新增“让系统不要杀掉 OpenPhoneUse”：vivo/小米/华为/OPPO/三星自启动路径 + “打开自启动设置”（按品牌尝试，失败回落应用详情页）。
+- 新文件：
+  - `app/src/main/java/com/phoneuse/service/AccessibilityKeeper.kt`
+  - `app/src/main/java/com/phoneuse/service/AccessibilityKeeperWorker.kt`
+  - `app/src/main/java/com/phoneuse/app/RunForegroundService.kt`
+  - `app/src/test/java/com/phoneuse/service/AccessibilityKeeperTest.kt`
+- 改动：`ShizukuGrant.kt`（`repairAccessibility`）、`ShizukuCommands.kt`（`without`）、`AgentRunner.kt`、`OverlaySession.kt`、`ToolExecutor.kt`、`SettingsStore.kt`、`SettingsScreen.kt`、`Permissions.kt`、`Notifier.kt`、`RoutineScheduler.kt`、`AppGraph.kt`、`PhoneUseApp.kt`、`AndroidManifest.xml`。
+- 已验证（真机）：
+  - Shizuku 运行时删除无障碍设置：0.4–2.3 秒内自动恢复并重新绑定。
+  - 任务中途删除无障碍：任务继续并跑完；诊断记录 `accessibility lost; repairing` → `accessibility repaired`。
+  - 停掉 Shizuku 后删除无障碍：通知出现，点击进入系统无障碍页；恢复后通知与聊天横条自动消失。
+  - 关闭“自动维持无障碍”后删除无障碍：10 秒内不恢复、不通知；重新打开后恢复。
+  - 任务期间 `dumpsys activity services` 显示 `RunForegroundService isForeground=true foregroundId=4101`，任务结束即停止。
+- 未真机验证：重启手机后的开机通知（`BOOT_COMPLETED` 分支；逻辑与失败通知相同，`AccessibilityKeeperTest` 覆盖规则）。
+
+### 2.7 验证状态
+
+- 第 5 项收尾：全量单测（`testDebugUnitTest --rerun-tasks`，含新增 `AccessibilityKeeperTest`、`ShizukuCommands.without`）通过；`assembleRelease`（R8）通过。
 - 第 4 项收尾（commit `9ebe42f`）：全量单测（`testDebugUnitTest --rerun-tasks`）通过；`assembleRelease`（R8）通过。
 - Debug 构建/安装：通过（0.0.11）。
 - 真机：vivo V1916A，Android 11（SDK 30），USB `a0d33cc1`。
@@ -139,41 +167,23 @@ adb install -r app\build\outputs\apk\debug\app-debug.apk
 
 - 安装的是**最新 debug 包**（版本 0.0.11），覆盖原版安装，数据保留。
 - 无障碍服务：已启用并绑定（`com.phoneuse/com.phoneuse.service.PhoneUseAccessibilityService`）。
+- “自动维持无障碍”：**开**（设置 → 手机控制）。
 - 通知读取：已启用。
-- Shizuku：`moe.shizuku.privileged.api` 13.6.0，服务端已启动。
+- Shizuku：`moe.shizuku.privileged.api` 13.6.0，服务端已启动；本机是用 adb 手动拉起的（`adb shell "nohup /data/local/tmp/shizuku >/dev/null 2>&1 &"`），重启后不自动运行。
 - 手机全局代理：`127.0.0.1:8888`（系统里仍设置着，代理 App 可能没开）；OpenPhoneUse 当前设置为**不使用**该代理。
-- 模型：OpenAI 兼容 · `dashscope.aliyuncs.com` · `deepseek-v4.1-flash-1017`（第 4 项未改动）。
-- 测试数据：会话列表里有 “hi”“Say hello in one word”“hello”“net”“open settings” 等测试会话；`run_checkpoints` 里可能残留旧 `FAILED` 行（7 天后清理）。可按需删除。
+- 模型：OpenAI 兼容 · `dashscope.aliyuncs.com` · `deepseek-v4.1-flash-1017`（第 5 项未改动）。
+- 测试数据：会话列表里新增第 5 项验收用的 “Open Settings, scroll down…” 等会话（conv 15–19）；可按需删除。
 - **安全**：用户的模型 API key 已在聊天里出现过，建议轮换；换 key 后：设置 → 其他 → 粘贴新 key → 保存。
 
 ---
 
 ## 4. 剩余任务
 
-第 1–4 项已完成；剩余第 5、6、7 项；第 3 项只差完整端到端验收。
+第 1–5 项已完成；剩余第 3 项完整验收、第 6、7 项。
 
-### 第 4 项：详细错误信息（已完成）
+### 第 5 项：自动维持无障碍（已完成）
 
-已完成，见 2.5。唯一没有真机复现的分支是 `OVERLAY_FAILED`（服务在线但系统拒绝浮窗），由单元测试和代码审查覆盖。
-
-### 第 5 项：自动维持无障碍
-
-已确认决策：
-
-- Watchdog + Shizuku 自动修复；前台服务**只在任务运行期间**显示通知。
-- 重启后：通知 + 一键恢复（不做 root）。
-- 新增“自动维持无障碍”开关（默认开），用户主动关闭时不自动重开。
-
-计划改动：
-
-1. `service/AccessibilityKeeper.kt`：观察 `PhoneUseAccessibilityService.connected`；掉线时 Shizuku 可用则重写设置并 2 秒内校验；否则发“点此恢复”通知 + 聊天横幅。
-2. `isConnectionLive()==false` 时先 `reportConnectionLost()` 再修复。
-3. `SettingsStore.autoKeepAlive`（默认 true）。
-4. `RoutineBootReceiver` 开机检查；缺失发通知，一键恢复。
-5. WorkManager 15 分钟周期检查（不调模型）。
-6. `app/RunForegroundService.kt`：`foregroundServiceType="specialUse"`，任务开始/结束启停；补 `FOREGROUND_SERVICE`、`FOREGROUND_SERVICE_SPECIAL_USE` 权限和 subtype property。
-7. OEM 自启动/后台限制引导页。
-8. 这个任务也是第 3 项“续跑到结束”真机验收的前置：vivo 在 App 切到设置页后会掉无障碍。
+已完成，见 2.6。自动修复依赖 Shizuku 已启动；重启后只能通知 + 一键恢复（非 root 的 Shizuku 不会自启）。唯一未真机复现的是“重启后的开机通知”，逻辑与失败通知共用，规则由单测覆盖。
 
 ### 第 6 项：文字/代码输入加速
 
@@ -206,26 +216,29 @@ adb install -r app\build\outputs\apk\debug\app-debug.apk
 3. 新增 `ZhTest`：中文模式下主界面关键文案不得回落英文（至少首页、聊天、输入框、Resume、错误卡）。
 4. 真机切中文逐页验收（首页/聊天/抽屉/输入/卡片/浮窗/通知），并检查截断与按钮宽度。
 
-### 第 3 项残留
+### 下一项：第 3 项完整验收
 
-- 等第 5 项完成后，重新做一次“中断 → 续跑 → 真正跑完”的真机验收。
+- 第 5 项已具备条件：做一次“中断 → 续跑 → 真正跑完”的真机验收（可在任务中途删无障碍，确认自动恢复后续跑仍能结束）。
 - 清理测试会话/断点（可选）。
 
 ---
 
 ## 5. 已知问题与风险
 
-1. **vivo 后台掉无障碍**：App 切到设置页后，系统会掉无障碍，导致长任务/续跑中断。第 5 项解决。
-2. **非 root 的 Shizuku 重启后不自动运行**：重启后只能通知 + 手动启动；第 5 项按此设计。
-3. **Qwen International 端点 401**：当前 key 只适用 China 端点，不要切回 `dashscope-intl`。
-4. **Qwen 兼容接口可能不返回模型列表**：已有 Qwen 建议和手动输入兜底。
-5. **API key 已泄露在聊天记录**：务必轮换；不要把 key 写进交接文档或提交。
-6. **断点安全边界**：只用 `sawCard` 判断“中断前有确认卡”；用户授权过的发送/付款若没弹卡，续跑可能不二次确认。第 4 项未补更精确的 risk 元数据。
-7. **CRLF 警告**：`ChatScreen.kt` 被工具写过，git 提示 CRLF→LF；不影响编译。
-8. **提交状态**：基线 `bb6aec9`、第 4 项 `9ebe42f` 均已提交；工作区干净；`local.properties` 是 gitignored。
-9. **测试数据**：真机有测试会话；release 包未安装（当前是 debug）。
-10. **`OVERLAY_FAILED` 未真机复现**：服务在线但系统拒绝浮窗的分支，只有映射单测和代码审查覆盖。
-11. **诊断日志无清理入口**：文件自动封顶约 200KB，暂不做“清空日志”按钮。
+1. **vivo 后台掉无障碍**：仍会发生，但第 5 项会在 0.4–2.3 秒内自动恢复（需 Shizuku 在运行），任务不再因此中断；无法恢复时通知 + 聊天横条。
+2. **非 root 的 Shizuku 重启后不自动运行**：重启后只能通知 + 手动启动/一键恢复；第 5 项按此设计。本机当前 Shizuku 是用 adb 手动拉起的。
+3. **自动维持默认开**：用户从系统设置主动关掉无障碍，会被自动重新打开；要彻底关掉需在 App 的“自动维持无障碍”开关里关。这是该功能的语义，但属于敏感权限自动化，后续若要更保守可改默认值。
+4. **短暂掉线的重试语义**：掉线期间正在执行的步骤会最多等 6 秒；服务回来时该步骤记为 ERROR（“服务已重连，先重新看屏幕”），由模型重试。极少数已执行但结果未返回的动作（如发送）可能需要模型核对屏幕，现有确认卡仍会再次拦截。
+5. **Qwen International 端点 401**：当前 key 只适用 China 端点，不要切回 `dashscope-intl`。
+6. **Qwen 兼容接口可能不返回模型列表**：已有 Qwen 建议和手动输入兜底。
+7. **API key 已泄露在聊天记录**：务必轮换；不要把 key 写进交接文档或提交。
+8. **断点安全边界**：只用 `sawCard` 判断“中断前有确认卡”；用户授权过的发送/付款若没弹卡，续跑可能不二次确认。第 4 项未补更精确的 risk 元数据。
+9. **CRLF 警告**：`ChatScreen.kt`、`ShizukuGrant.kt` 被工具写过，git 提示 CRLF→LF；不影响编译。
+10. **提交状态**：基线 `bb6aec9`、第 4 项 `9ebe42f`、第 5 项待提交；`local.properties` 是 gitignored。
+11. **测试数据**：真机有测试会话；release 包未安装（当前是 debug）。
+12. **`OVERLAY_FAILED` 未真机复现**：服务在线但系统拒绝浮窗的分支，只有映射单测和代码审查覆盖。
+13. **诊断日志无清理入口**：文件自动封顶约 200KB，暂不做“清空日志”按钮。
+14. **开机通知未真机验证**：`BOOT_COMPLETED` 分支与失败通知共用同一套代码，规则由 `AccessibilityKeeperTest` 覆盖。
 
 ---
 
@@ -239,13 +252,16 @@ adb install -r app\build\outputs\apk\debug\app-debug.apk
 - `app/RunFailure.kt`, `app/Diagnostics.kt`
 - `ui/chat/FailureCard.kt`, `ui/settings/DiagnosticsPage.kt`
 - `i18n/Zh.kt`, `i18n/LanguagePrefs.kt`
+- 第 5 项：`service/AccessibilityKeeper.kt`, `service/AccessibilityKeeperWorker.kt`, `app/RunForegroundService.kt`
 - 测试：`ShizukuCommandsTest.kt`, `ResumeNoteTest.kt`, `LangTest.kt`, `CompatibleModelsTest.kt`
 - 测试（第 4 项）：`RunFailureTest.kt`, `DiagnosticsTest.kt`
+- 测试（第 5 项）：`AccessibilityKeeperTest.kt`
 
 主要修改：
 
 - `AgentRunner.kt`、`AgentLoop.kt`、`Helper.kt`、`ScreenToolSpecs.kt`
-- `SettingsStore.kt`、`SettingsScreen.kt`、`SettingsChoices.kt`、`ModelSheet.kt`
+- `OverlaySession.kt`、`ToolExecutor.kt`（第 5 项：掉线等待与浮窗重建）
+- `SettingsStore.kt`、`SettingsScreen.kt`、`SettingsChoices.kt`、`ModelSheet.kt`、`Permissions.kt`、`Notifier.kt`
 - `ChatDbSchema.kt`、`ChatRepository.kt`、`SqliteChatRepository.kt`
 - `MainActivity.kt`、`ChatViewModel.kt`、`ChatScreen.kt`
 - `AppGraph.kt`、`CompatibleEndpoints.kt`、`ConversationStart.kt`, `RunSteps.kt`
@@ -273,11 +289,11 @@ adb install -r app\build\outputs\apk\debug\app-debug.apk
 
 ## 8. 新对话建议开场
 
-> “继续 G:\PhoneApp\openphone 的 OpenPhoneUse 改进。先读 HANDOFF.md 和 git status，确认第 4 项功能提交 `9ebe42f` 在历史里、工作区干净；然后开始第 5 项：自动维持无障碍。不要改模型配置，不要动已保存的 key。”
+> “继续 G:\PhoneApp\openphone 的 OpenPhoneUse 改进。先读 HANDOFF.md 和 git status，确认第 5 项提交在历史里、工作区干净；然后做第 3 项完整续跑验收。不要改模型配置，不要动已保存的 key。”
 
 建议顺序：
 
 1. 先跑一次 `git status` + `:app:testDebugUnitTest --rerun-tasks` 确认基线。
-2. 第 5 项：无障碍保活 → 再做第 3 项完整续跑验收。
+2. 第 3 项：中断 → 续跑 → 真正跑完（可在中途删无障碍验证第 5 项）。
 3. 第 6 项：内置编辑器/剪贴板/批量填表。
 4. 第 7 项：中文主界面。

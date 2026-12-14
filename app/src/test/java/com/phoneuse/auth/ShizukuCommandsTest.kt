@@ -27,6 +27,14 @@ class ShizukuCommandsTest {
     }
 
     @Test
+    fun `without removes only our component and keeps the others`() {
+        assertEquals("a/a.S:b/b.T", ShizukuCommands.without("a/a.S:$service:b/b.T", service))
+        assertEquals("a/a.S", ShizukuCommands.without(" a/a.S : $service ", service))
+        assertEquals("", ShizukuCommands.without(service, service))
+        assertEquals("", ShizukuCommands.without(null, service))
+    }
+
+    @Test
     fun `secure settings are single quoted and escaped`() {
         assertEquals("settings put secure enabled_accessibility_services 'a:b'", ShizukuCommands.putSecure(ShizukuCommands.ACCESSIBILITY_SERVICES, "a:b"))
         assertEquals("'it'\\''s'", ShizukuCommands.quote("it's"))

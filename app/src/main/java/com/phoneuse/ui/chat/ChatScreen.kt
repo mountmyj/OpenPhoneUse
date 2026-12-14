@@ -71,6 +71,7 @@ import com.phoneuse.today.TodayLoader
 import com.phoneuse.today.TodaySummary
 import com.phoneuse.today.TodayTile
 import com.phoneuse.ui.home.runNudgeAction
+import com.phoneuse.service.AccessibilityKeeper
 import com.phoneuse.ui.settings.PermissionKey
 import com.phoneuse.ui.settings.Permissions
 import com.phoneuse.ui.theme.FastTag
@@ -137,6 +138,7 @@ fun ChatScreen(
     val pending by vm.pending.collectAsState()
     val resumable by vm.resumable.collectAsState()
     val failure by vm.failure.collectAsState()
+    val accessibilityOff by AccessibilityKeeper.needsUser.collectAsState()
 
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -261,6 +263,10 @@ fun ChatScreen(
                 .padding(start = 12.dp, end = 12.dp, top = 8.dp, bottom = 12.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
+            // A run's own failure card already offers "turn on accessibility": do not say it twice.
+            if (accessibilityOff && failure == null) {
+                AccessibilityBanner(onOpen = { Permissions.open(context, PermissionKey.ACCESSIBILITY) })
+            }
             failure?.let { f ->
                 FailureCard(
                     f,
@@ -465,6 +471,31 @@ private suspend fun revealNewestStart(state: LazyListState) {
 
 /** Notifications arriving within this of each other re-read the home tiles once. */
 private const val TILES_DEBOUNCE_MS = 2_000L
+
+/** The system turned accessibility off and the keeper could not turn it back on; tapping opens the system screen. */
+@Composable
+private fun AccessibilityBanner(onOpen: () -> Unit) {
+    val c = pu
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(16.dp))
+            .background(c.sunken)
+            .clickable(role = Role.Button, onClick = onOpen)
+            .padding(horizontal = 14.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            tr("Accessibility is off: a task will stop midway", "접근성이 꺼져 있어요: 작업이 중간에 멈춰요", "无障碍已断开：任务会中途停下"),
+            Modifier.weight(1f),
+            fontSize = 13.5.sp,
+            lineHeight = 18.sp,
+            color = c.text,
+        )
+        Spacer(Modifier.width(10.dp))
+        Text(tr("Turn on", "켜기", "去开启"), fontSize = 13.5.sp, fontWeight = FontWeight.SemiBold, color = c.accentText)
+    }
+}
 
 /** Offers to continue a run that stopped mid-task (process death, stop, or a lost service). */
 @Composable

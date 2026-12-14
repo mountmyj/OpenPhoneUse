@@ -16,6 +16,7 @@ import com.phoneuse.agent.ToolExecutor
 import com.phoneuse.BuildConfig
 import com.phoneuse.agent.AgentPrompt
 import com.phoneuse.agent.RoutineAccess
+import com.phoneuse.auth.ShizukuGrant
 import com.phoneuse.routine.RoutineRun
 import com.phoneuse.routine.RoutineSystem
 import com.phoneuse.chat.ConversationSearch
@@ -82,6 +83,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import okhttp3.OkHttpClient
 import java.util.Collections
 import java.util.concurrent.atomic.AtomicBoolean
@@ -414,6 +416,16 @@ class AgentRunner(
         suspend fun engage(): EngageResult {
             if (overlay.active) return EngageResult.ENGAGED
             val id = st.conversation ?: return EngageResult.SERVICE_OFF
+            // The task needs the device now: a service still connecting gets a moment, then a dropped one is turned
+            // back on (Settings "Keep accessibility on").
+            if (!PhoneUseAccessibilityService.connected.value) {
+                withTimeoutOrNull(SERVICE_ENGAGE_WAIT_MS) { PhoneUseAccessibilityService.connected.first { it } }
+                if (!PhoneUseAccessibilityService.connected.value &&
+                    runCatching { settings.autoKeepAlive.first() }.getOrDefault(true)
+                ) {
+                    ShizukuGrant.repairAccessibility(context)
+                }
+            }
             val result = overlay.engage(id, tr("Start: $text", "시작: $text"))
             if (result != EngageResult.ENGAGED) {
                 Diagnostics.log(
@@ -428,9 +440,26 @@ class AgentRunner(
                 // Wait until this run's service is connected first: a run started right after the service
                 // reconnected must not see the initial false and cancel itself.
                 PhoneUseAccessibilityService.connected.first { it }
-                PhoneUseAccessibilityService.connected.first { !it }
-                st.serviceLost.set(true)
-                st.runJob?.cancel()
+                while (true) {
+                    PhoneUseAccessibilityService.connected.first { !it }
+                    val id = st.conversation
+                    if (id == null) {
+                        st.serviceLost.set(true)
+                        st.runJob?.cancel()
+                        return@launch
+                    }
+                    // The keeper turns the service back on within a few seconds: a drop that short is not a loss.
+                    val restored = withTimeoutOrNull(SERVICE_GRACE_MS) {
+                        PhoneUseAccessibilityService.connected.first { it }
+                    } != null
+                    if (!restored) {
+                        st.serviceLost.set(true)
+                        st.runJob?.cancel()
+                        return@launch
+                    }
+                    // The overlay died with the old connection: show it again on the instance connected now.
+                    overlay.reattach(id, tr("Start: $text", "시작: $text"))
+                }
             }
             return EngageResult.ENGAGED
         }
@@ -1195,6 +1224,12 @@ class AgentRunner(
         const val TAG = "PhoneUse"
         const val PROGRESS_FIRST_MS = 2_500L
         const val PROGRESS_EVERY_MS = 1_000L
+
+        /** How long a dropped connection may take to come back before the run counts it as lost. */
+        const val SERVICE_GRACE_MS = 8_000L
+
+        /** How long a device-using task waits for a service that is still connecting before repairing it. */
+        const val SERVICE_ENGAGE_WAIT_MS = 2_000L
         const val RESULT_LINGER_MS = 2000L
         const val TITLE_CHARS = 30
         const val TIPS_PER_APP = 3

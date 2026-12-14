@@ -17,6 +17,10 @@ internal object ShizukuCommands {
         return "$listed:$component"
     }
 
+    /** [current] without [component]; the other services keep their order. Removing and re-adding forces a rebind. */
+    fun without(current: String?, component: String): String =
+        current?.split(':')?.map { it.trim() }?.filter { it.isNotEmpty() && it != component }?.joinToString(":").orEmpty()
+
     /** The settings value is single-quoted for sh; settings values never contain a single quote, but escape it. */
     fun quote(value: String): String = "'" + value.replace("'", "'\\''") + "'"
 

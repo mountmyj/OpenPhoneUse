@@ -173,6 +173,9 @@ class SettingsStore internal constructor(
     /** "휴대폰 HTTP 프록시 사용": use the phone's proxy/relay for API calls (on by default); off = direct. */
     val useSystemProxy: Flow<Boolean> = store.data.map { it[USE_SYSTEM_PROXY] ?: true }
 
+    /** "접근성 자동 유지": turn the accessibility service back on when the system drops it (on by default). */
+    val autoKeepAlive: Flow<Boolean> = store.data.map { it[AUTO_KEEP_ALIVE] ?: DEFAULT_AUTO_KEEP_ALIVE }
+
     /** "작업 단계 한도": how many model calls one task may make before it asks to continue; 0 = no limit. */
     val stepLimit: Flow<Int> = store.data.map { prefs ->
         prefs[STEP_LIMIT]?.takeIf { it == 0 || it in STEP_LIMIT_OPTIONS } ?: DEFAULT_STEP_LIMIT
@@ -386,6 +389,10 @@ class SettingsStore internal constructor(
         store.edit { it[USE_SYSTEM_PROXY] = v }
     }
 
+    suspend fun setAutoKeepAlive(v: Boolean) {
+        store.edit { it[AUTO_KEEP_ALIVE] = v }
+    }
+
     suspend fun setStepLimit(v: Int) {
         require(v == 0 || v in STEP_LIMIT_OPTIONS)
         store.edit { it[STEP_LIMIT] = v }
@@ -495,6 +502,9 @@ class SettingsStore internal constructor(
         /** "작업 단계 한도" choices; 0 = no limit (the run still asks at a 2,000-step safety ceiling). */
         const val DEFAULT_STEP_LIMIT = 400
         val STEP_LIMIT_OPTIONS = listOf(150, DEFAULT_STEP_LIMIT, 800)
+
+        /** "접근성 자동 유지": on unless the user turns it off. */
+        const val DEFAULT_AUTO_KEEP_ALIVE = true
         // 20:00, an hour before the DELIVERY nudge's 21:00 spending total, so the two never arrive together.
         const val DEFAULT_SUMMARY_MINUTE = 20 * 60
         const val DAY_MINUTES = 24 * 60
@@ -507,6 +517,7 @@ class SettingsStore internal constructor(
         private val ASSIST_ACTION = stringPreferencesKey("assist_action")
         private val CONTROL_SPEED = stringPreferencesKey("control_speed")
         private val USE_SYSTEM_PROXY = booleanPreferencesKey("use_system_proxy")
+        private val AUTO_KEEP_ALIVE = booleanPreferencesKey("auto_keep_alive")
         private val STEP_LIMIT = intPreferencesKey("step_limit")
         private val SUMMARY_MINUTE = intPreferencesKey("summary_minute")
         private val QUIET_ON = booleanPreferencesKey("quiet_on")
