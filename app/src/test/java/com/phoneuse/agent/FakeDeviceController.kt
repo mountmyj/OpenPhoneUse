@@ -106,6 +106,11 @@ class FakeDeviceController(snapshots: List<ScreenSnapshot> = emptyList()) : Devi
         return !failAll
     }
 
+    override suspend fun paste(node: UiNode): Boolean {
+        record("paste(${node.text})")
+        return !failAll
+    }
+
     override suspend fun scroll(node: UiNode?, direction: String): Boolean {
         record("scroll(${if (node == null) "screen" else "node"},$direction)")
         return !failAll

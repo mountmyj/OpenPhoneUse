@@ -53,6 +53,9 @@ interface DeviceController {
     suspend fun setText(node: UiNode, text: String): Boolean
     suspend fun imeEnter(node: UiNode): Boolean
 
+    /** Pastes the clipboard into [node], for fields whose app refuses setText. False when it cannot. */
+    suspend fun paste(node: UiNode): Boolean = false
+
     /** direction: "up"|"down"|"left"|"right". A null node swipes across the screen center. */
     suspend fun scroll(node: UiNode?, direction: String): Boolean
     suspend fun globalAction(action: GlobalAction): Boolean

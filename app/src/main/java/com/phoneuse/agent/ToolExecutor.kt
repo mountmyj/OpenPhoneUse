@@ -405,10 +405,23 @@ class ToolExecutor(
                 "screenshot" -> screenshotTool()
                 "get_screen" -> observe()
                 "batch" -> batch(args, current ?: return error("no screen"), context)
-                in BATCH_TOOLS -> {
+                "fill_fields" -> {
+                    val filled = fillFields(args, current)
+                    context.recordFact(dispatchedFact(name))
+                    val baseline = actedOn ?: current
+                    val settled = settled(filled, name, baseline)
+                    settled.copy(fact = dispatchedFact(name, settled))
+                }
+                in BATCH_TOOLS, "paste_text" -> {
                     // The settle compares against the live screen the step acted on, when it read one.
                     val result = runStep(name, args, current, onPartial = context::recordFact) ?: return cancelled()
                     context.recordFact(dispatchedFact(name))
+                    if (args.bool("observe") == false) {
+                        return ToolResult(
+                            "$result\n\n(observe: false — the screen was not read. Call get_screen when you need it.)",
+                            null, null, null, fact = dispatchedFact(name),
+                        )
+                    }
                     val clickedAt = clickFallback
                     val baseline = actedOn ?: current
                     var settled = settled(result, name, baseline)
@@ -557,7 +570,11 @@ class ToolExecutor(
                 if (node.password || isPasswordField(node)) throw StepFail("password field — use hand_to_user")
                 if (isSensitiveField(node)) throw StepFail("card or ID number field — use hand_to_user")
                 if (!node.editable) throw StepFail("element [$asked] is not editable")
-                val text = args.requireStr("text")
+                val typed = args.requireStr("text")
+                // append keeps what the field already holds (a long number, half a message)
+                val mode = args.str("mode") ?: "replace"
+                if (mode != "replace" && mode != "append") throw ArgException("mode must be replace or append")
+                val text = if (mode == "append") node.text.orEmpty() + typed else typed
                 // A field whose label reads as a send ("Send a message") asks with the text on the card, so the user
                 // never approves a send without seeing what goes.
                 val gated = allowed(tool, index, now, args, typed = text)
@@ -573,6 +590,17 @@ class ToolExecutor(
                     onPartial(ActionFact.Dispatched(tool, canObserve = false))
                     if (!device.imeEnter(node)) throw StepFail("$tool failed", ActionFact.TextSubmitFailed)
                 }
+            }
+            "paste_text" -> {
+                val seen = need(screenOrNull)
+                val asked = args.requireInt("index")
+                val now = liveScreen(live)
+                val index = liveIndex(asked, seen, now)
+                val node = element(index, now)
+                if (node.password || isPasswordField(node)) throw StepFail("password field — use hand_to_user")
+                if (isSensitiveField(node)) throw StepFail("card or ID number field — use hand_to_user")
+                if (!node.editable) throw StepFail("element [$asked] is not editable")
+                if (!device.paste(node)) throw StepFail("paste failed — copy_text first, or use type_text")
             }
             "scroll" -> {
                 val direction = args.requireStr("direction")
@@ -967,6 +995,39 @@ class ToolExecutor(
         val dialog = context?.let { " — \"${preview(it, CONTEXT_PREVIEW_CHARS)}\"" }.orEmpty()
         val text = typed?.let { " — " + quotedSend(it) }.orEmpty()
         return "$tool: $name$dialog$text"
+    }
+
+    // ---- fill fields --------------------------------------------------------------------------
+
+    /**
+     * Fills several editable fields with one screen read: each field is an index (of the screen the model saw) or a
+     * visible label. Never a password, card or ID field, and never presses Enter: sending stays a separate, gated
+     * step. A field that cannot be filled stops the call there.
+     */
+    private suspend fun fillFields(args: JsonObject, current: CompressedScreen?): String {
+        val seen = need(current)
+        val fields = (args["fields"] as? JsonArray) ?: throw ArgException("fields required")
+        if (fields.isEmpty()) throw ArgException("fields is empty")
+        val now = liveScreen(null)
+        val labels = ArrayList<String>()
+        for (raw in fields) {
+            val item = raw as? JsonObject ?: throw ArgException("each field must be an object")
+            val asked = item.int("index")
+            val target = item.str("target")?.takeIf { it.isNotBlank() }
+            val index = when {
+                asked != null -> liveIndex(asked, seen, now)
+                target != null -> findLabel(target, now) ?: throw StepFail("no field labelled \"$target\"")
+                else -> throw ArgException("each field needs index or target")
+            }
+            val node = element(index, now)
+            if (node.password || isPasswordField(node)) throw StepFail("password field — use hand_to_user")
+            if (isSensitiveField(node)) throw StepFail("card or ID number field — use hand_to_user")
+            if (!node.editable) throw StepFail("element ${asked ?: "\"$target\""} is not editable")
+            val text = item.requireStr("text")
+            if (!device.setText(node, text)) throw StepFail("fill_fields failed on ${asked ?: "\"$target\""}")
+            labels += now.labels[index]?.takeIf { it.isNotBlank() } ?: "[$index]"
+        }
+        return "Filled ${labels.size} field(s): ${labels.joinToString(", ")}"
     }
 
     // ---- batch --------------------------------------------------------------------------------
@@ -1489,10 +1550,10 @@ class ToolExecutor(
         private const val STALE = "the screen changed since you read it, so element numbers are stale; choose again on the screen below."
         private val TWO_FINGER_TOOLS = setOf("rotate", "two_finger_swipe")
         private val COORDINATE_GESTURES = setOf("swipe", "pinch") + TWO_FINGER_TOOLS
-        private val SCREEN_TOOLS = setOf("tap", "long_press", "type_text", "scroll", "batch") + COORDINATE_GESTURES
+        private val SCREEN_TOOLS = setOf("tap", "long_press", "type_text", "paste_text", "fill_fields", "scroll", "batch") + COORDINATE_GESTURES
         /** Tools that act on or read the phone screen; their results carry deviceTool=true. */
         val DEVICE_TOOLS: Set<String> = setOf(
-            "tap", "long_press", "type_text", "scroll", "swipe", "pinch", "rotate", "two_finger_swipe", "press_key", "open_app", "open_uri", "batch",
+            "tap", "long_press", "type_text", "paste_text", "fill_fields", "scroll", "swipe", "pinch", "rotate", "two_finger_swipe", "press_key", "open_app", "open_uri", "batch",
             "get_screen", "screenshot", "wait", "open_route", "run_route",
         )
         /** How long a batch step's target label may take to appear, and how often the screen is re-read. */

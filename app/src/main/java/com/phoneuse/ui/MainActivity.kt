@@ -84,6 +84,7 @@ import com.phoneuse.ui.chat.asChatRunner
 import com.phoneuse.ui.settings.AccountInfo
 import com.phoneuse.ui.settings.SettingsScreen
 import com.phoneuse.ui.connectors.ConnectorsScreen
+import com.phoneuse.ui.docs.DocsScreen
 import com.phoneuse.ui.settings.MemorySettings
 import com.phoneuse.ui.memory.MemoryScreen
 import com.phoneuse.memory.Confidence
@@ -117,7 +118,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
-private enum class Screen { CHAT, SETTINGS, USAGE, MEMORY, CONNECTORS, DIGEST, ROUTINES, NUDGES }
+private enum class Screen { CHAT, SETTINGS, USAGE, MEMORY, CONNECTORS, DIGEST, ROUTINES, NUDGES, DOCS }
 
 /** Width from which the conversation list stays on screen (unfolded Fold, tablets). */
 private val WIDE = FoldLayoutPolicy.WIDE_DP.dp
@@ -561,6 +562,7 @@ private fun AppRoot(
     BackHandler(enabled = screen == Screen.CONNECTORS) { screen = Screen.SETTINGS }
     BackHandler(enabled = screen == Screen.DIGEST) { screen = digestFrom }
     BackHandler(enabled = screen == Screen.ROUTINES) { screen = Screen.CHAT }
+    BackHandler(enabled = screen == Screen.DOCS) { screen = Screen.CHAT }
     BackHandler(enabled = screen == Screen.NUDGES) { screen = Screen.SETTINGS }
     val routineList by remember { com.phoneuse.routine.RoutineSystem.get(context).store.routines }.collectAsState()
 
@@ -680,6 +682,10 @@ private fun AppRoot(
                 scope.launch { drawerState.close() }
             },
             routinesOn = routineList.count { it.enabled },
+            onDocs = {
+                screen = Screen.DOCS
+                scope.launch { drawerState.close() }
+            },
         )
 
         @Composable
@@ -739,6 +745,9 @@ private fun AppRoot(
             }
             Screen.NUDGES -> Box(Modifier.fillMaxSize().windowInsetsPadding(topInsets), contentAlignment = Alignment.TopCenter) {
                 NudgeSettingsScreen(onBack = { screen = Screen.SETTINGS }, modifier = Modifier.widthIn(max = 640.dp))
+            }
+            Screen.DOCS -> Box(Modifier.fillMaxSize().windowInsetsPadding(topInsets), contentAlignment = Alignment.TopCenter) {
+                DocsScreen(onBack = { screen = Screen.CHAT }, modifier = Modifier.widthIn(max = 640.dp))
             }
             Screen.CONNECTORS -> Box(Modifier.fillMaxSize().windowInsetsPadding(topInsets), contentAlignment = Alignment.TopCenter) {
                 ConnectorsScreen(

@@ -97,13 +97,14 @@ class ToolSpecsPinTest {
 
     private companion object {
         val BARE_NAMES = listOf(
-            "tap", "long_press", "type_text", "scroll", "swipe", "pinch", "rotate", "two_finger_swipe", "press_key", "open_app", "open_uri", "list_apps",
+            "tap", "long_press", "type_text", "paste_text", "fill_fields", "scroll", "swipe", "pinch", "rotate", "two_finger_swipe", "press_key", "open_app", "open_uri", "list_apps",
             "screenshot", "wait", "batch", "delegate", "get_screen",
             "list_dir", "search_files", "file_info", "mkdir", "move_file", "move_files", "copy_file", "rename_file", "trash_files",
             "ask_user", "hand_to_user", "open_route", "show_card", "finish", "update_plan", "note_outcome",
+            "write_doc", "append_doc", "read_doc", "list_docs", "copy_text",
         )
         val FULL_NAMES = listOf(
-            "tap", "long_press", "type_text", "scroll", "swipe", "pinch", "rotate", "two_finger_swipe", "press_key", "open_app", "open_uri", "list_apps",
+            "tap", "long_press", "type_text", "paste_text", "fill_fields", "scroll", "swipe", "pinch", "rotate", "two_finger_swipe", "press_key", "open_app", "open_uri", "list_apps",
             "screenshot", "wait", "batch", "delegate", "get_screen",
             "list_dir", "search_files", "file_info", "mkdir", "move_file", "move_files", "copy_file", "rename_file", "trash_files",
             "ask_user", "hand_to_user",
@@ -115,9 +116,10 @@ class ToolSpecsPinTest {
             "update_plan",
             "flashlight", "set_volume", "media_control", "device_status", "recent_calls", "add_contact",
             "note_outcome",
+            "write_doc", "append_doc", "read_doc", "list_docs", "copy_text",
             "mcp__notion__search",
         )
-        const val BARE_HASH = "961473b8ebe2a733210da5613b173432c0fe8383749663b5b648a4498f98c433"
-        const val FULL_HASH = "903c33cd5a20e12b709b44e689ff6e5d0d8f504d30def888b46af4596e250ddb"
+        const val BARE_HASH = "f77d3c3a26c57a7df6ebf0b28e87572dc4001d5628d17c5516b8be80505281fb"
+        const val FULL_HASH = "b9212186827b10d5b65ed63b1cb7c26363563dcae716366b6adeac63877841a2"
     }
 }

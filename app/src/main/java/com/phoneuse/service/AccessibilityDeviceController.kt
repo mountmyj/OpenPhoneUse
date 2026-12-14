@@ -463,6 +463,12 @@ class AccessibilityDeviceController(
         return live.performAction(AccessibilityAction.ACTION_IME_ENTER.id)
     }
 
+    override suspend fun paste(node: UiNode): Boolean {
+        val live = AccessibilityTreeReader(service()).resolve(node) ?: return false
+        if (live.isPassword || !live.isEditable) return false
+        return live.performAction(AccessibilityNodeInfo.ACTION_PASTE)
+    }
+
     override suspend fun scroll(node: UiNode?, direction: String): Boolean {
         val s = service()
         if (direction !in DIRECTIONS) return false

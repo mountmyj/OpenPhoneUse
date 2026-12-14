@@ -243,6 +243,7 @@ internal object LiveDeviceController : DeviceController {
         readyToAct().executeTwoFinger(plan, durationMs)
     override suspend fun setText(node: UiNode, text: String): Boolean = readyToAct().setText(node, text)
     override suspend fun imeEnter(node: UiNode): Boolean = readyToAct().imeEnter(node)
+    override suspend fun paste(node: UiNode): Boolean = readyToAct().paste(node)
     override suspend fun scroll(node: UiNode?, direction: String): Boolean = readyToAct().scroll(node, direction)
     override suspend fun globalAction(action: GlobalAction): Boolean = ready().globalAction(action)
     override suspend fun launchApp(packageName: String, fresh: Boolean): Boolean = ready().launchApp(packageName, fresh)

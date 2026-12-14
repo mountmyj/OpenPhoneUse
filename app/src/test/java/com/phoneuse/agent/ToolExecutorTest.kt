@@ -208,6 +208,42 @@ class ToolExecutorTest {
         assertTrue(dev.calls.none { it.startsWith("tap(") })
     }
 
+    @Test fun fillFieldsFillsEveryFieldInOneCall() = runTest {
+        val form = ScreenSnapshot(
+            "com.app", 1080, 2400,
+            listOf(button("First", 100, editable = true), button("Second", 200, editable = true)),
+        )
+        val (dev, _, ex) = setup(form)
+        val r = ex.execute(
+            call("fill_fields", """{"fields":[{"index":1,"text":"Ann"},{"index":2,"text":"12345"}]}"""),
+            screenOf(form),
+        )
+        assertEquals(r.output, listOf("setText(Ann)", "setText(12345)"), dev.calls.filter { it.startsWith("setText(") })
+        assertEquals(2, dev.calls.count { it.startsWith("setText(") })
+        assertTrue(r.output.startsWith("Filled 2 field(s)"))
+        assertNotNull(r.screen)
+    }
+
+    @Test fun typeTextAppendKeepsWhatTheFieldHoldsAndCanSkipTheScreen() = runTest {
+        val form = ScreenSnapshot("com.app", 1080, 2400, listOf(button("ab", 100, editable = true)))
+        val (dev, _, ex) = setup(form)
+        val r = ex.execute(
+            call("type_text", """{"index":1,"text":"cd","mode":"append","observe":false}"""),
+            screenOf(form),
+        )
+        assertEquals(r.output, true, dev.calls.contains("setText(abcd)"))
+        assertNull(r.screen)
+        assertTrue(r.output.contains("observe: false"))
+    }
+
+    @Test fun pasteTextPastesIntoTheElement() = runTest {
+        val form = ScreenSnapshot("com.app", 1080, 2400, listOf(button("Search", 100, editable = true)))
+        val (dev, _, ex) = setup(form)
+        val r = ex.execute(call("paste_text", """{"index":1}"""), screenOf(form))
+        assertTrue(r.output, dev.calls.contains("paste(Search)"))
+        assertNotNull(r.screen)
+    }
+
     private fun setup(
         vararg snaps: ScreenSnapshot = arrayOf(base),
     ): Triple<FakeDeviceController, FakeUserGate, ToolExecutor> {
@@ -689,10 +725,11 @@ class ToolExecutorTest {
         assertEquals(names.toSet().size, names.size)
         assertEquals(
             setOf(
-                "tap", "long_press", "type_text", "scroll", "swipe", "pinch", "rotate", "two_finger_swipe", "press_key", "open_app", "open_uri",
+                "tap", "long_press", "type_text", "paste_text", "fill_fields", "scroll", "swipe", "pinch", "rotate", "two_finger_swipe", "press_key", "open_app", "open_uri",
                 "list_apps", "screenshot", "wait", "batch", "ask_user", "hand_to_user", "finish",
                 "list_dir", "search_files", "file_info", "mkdir", "move_file", "move_files", "copy_file", "rename_file",
                 "trash_files", "get_screen", "show_card", "open_route", "delegate", "update_plan", "note_outcome",
+                "write_doc", "append_doc", "read_doc", "list_docs", "copy_text",
             ),
             names.toSet(),
         )

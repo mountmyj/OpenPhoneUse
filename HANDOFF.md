@@ -2,17 +2,17 @@
 
 > 用途：新开对话继续开发。最后更新：2026-12-14。
 > 仓库：`G:\PhoneApp\openphone`（`joungminsung/OpenPhoneUse`，MIT）
-> 当前提交：以 `git log -1` 为准；第 4 项功能提交 `9ebe42f`；第 5 项功能提交见 `git log` 的 `feat: keep accessibility on and resume runs across drops`；基线 `bb6aec9`；上游基线 `474af3d`。
+> 当前提交：以 `git log -1` 为准；第 4 项功能提交 `9ebe42f`；第 5 项见 `git log` 的 `feat: keep accessibility on...`；第 6 项见 `feat: docs, clipboard and faster text input`；基线 `bb6aec9`；上游基线 `474af3d`。
 
 ---
 
 ## 0. 当前状态（先看这里）
 
-- 已完成：第 1 项一键授权、第 2 项步数上限、第 3 项断点续跑（含完整续跑验收）、第 4 项详细错误信息与诊断、第 5 项自动维持无障碍。
+- 已完成：第 1 项一键授权、第 2 项步数上限、第 3 项断点续跑（含完整续跑验收）、第 4 项详细错误信息与诊断、第 5 项自动维持无障碍、第 6 项文字/代码输入加速（Docs、剪贴板、fill_fields、append/observe）。
 - 工作区干净；真机已安装 **0.0.11 debug**。
 - 真机：vivo V1916A / Android 11（SDK 30），USB `a0d33cc1`；无障碍已开启；“自动维持无障碍”开关为开。
 - 模型：OpenAI 兼容 · `dashscope.aliyuncs.com` · `deepseek-v4.1-flash-1017`。**不要改配置，不要动已保存的 key。**
-- 下一项：**第 6 项 文字/代码输入加速**（第 4 节），然后第 7 项中文主界面。
+- 下一项：**第 7 项 中文主界面**（第 4 节）。
 - 第 4 项唯一未真机复现的分支：`OVERLAY_FAILED`（服务在线但系统拒绝浮窗），由单测和代码审查覆盖。
 
 ---
@@ -154,8 +154,27 @@ adb install -r app\build\outputs\apk\debug\app-debug.apk
   - 任务期间 `dumpsys activity services` 显示 `RunForegroundService isForeground=true foregroundId=4101`，任务结束即停止。
 - 未真机验证：重启手机后的开机通知（`BOOT_COMPLETED` 分支；逻辑与失败通知相同，`AccessibilityKeeperTest` 覆盖规则）。
 
-### 2.7 验证状态
+### 2.7 文字/代码输入加速（第 6 项）
 
+- 文档（Docs）：
+  - 抽屉 → **Docs**：列表、编辑器（名称 + 正文）、Copy、Save；每个文档存成 `filesDir/docs` 下的一个 `.md` 文件，不需要存储权限。
+  - 工具 `write_doc` / `append_doc` / `read_doc` / `list_docs`；读取上限 12,000 字符，单个文档上限 200,000 字符；名字不能带路径。
+  - 文档是用户自己的文字，读取不会把本次运行标记为“读过第三方内容”。
+- 剪贴板：`copy_text` 写系统剪贴板；`paste_text` 对可编辑元素执行 ACTION_PASTE（先 copy_text）。粘贴失败时提示改用 type_text。
+- `type_text`：`mode: replace|append`（append 保留字段原有内容）；`observe: false` 跳过输入后的读屏（需要时再 get_screen）。
+- `fill_fields`：一次读屏填多个字段（`index` 或可见标签），拒绝密码/卡号/证件字段，不按回车；发送或保存仍需单独确认。
+- 新文件：`files/DocsStore.kt`、`agent/DocsModule.kt`、`agent/ClipboardModule.kt`、`ui/docs/DocsScreen.kt`；测试 `DocsStoreTest.kt`。
+- 改动：`ScreenToolSpecs.kt`、`ToolExecutor.kt`、`DeviceController.kt`、`AccessibilityDeviceController.kt`、`OverlaySession.kt`、`ToolRegistry.kt`、`DrawerContent.kt`、`MainActivity.kt`、`ToolSpecsPinTest.kt`（新哈希）、`ToolExecutorTest.kt`。
+- 已验证（真机）：
+  - Docs 页新建并保存 `demo`，`files/docs/demo.md` 内容正确，列表显示字符数。
+  - 任务“写 agentnote、读回并复制到剪贴板”：文件写入正确，任务 `FINISHED`。
+  - 任务“打开设置搜索框并用 paste_text 粘贴剪贴板”：paste_text 直接成功（4 步），答案确认搜索框显示剪贴板内容。
+  - 单测：fill_fields 一次填两个字段；type_text append + observe:false；paste_text 路由；文档名路径穿越被拒。
+- 未真机验证：`append_doc` / `list_docs` 只经单测与代码审查（与 write/read 共用 `DocsStore`）。
+
+### 2.8 验证状态
+
+- 第 6 项收尾：全量单测（`testDebugUnitTest --rerun-tasks`，含 `DocsStoreTest`、fill_fields/append/paste_text 测试）通过；`assembleRelease`（R8）通过。
 - 第 5 项收尾：全量单测（`testDebugUnitTest --rerun-tasks`，含新增 `AccessibilityKeeperTest`、`ShizukuCommands.without`）通过；`assembleRelease`（R8）通过。
 - 第 4 项收尾（commit `9ebe42f`）：全量单测（`testDebugUnitTest --rerun-tasks`）通过；`assembleRelease`（R8）通过。
 - Debug 构建/安装：通过（0.0.11）。
@@ -172,38 +191,19 @@ adb install -r app\build\outputs\apk\debug\app-debug.apk
 - Shizuku：`moe.shizuku.privileged.api` 13.6.0，服务端已启动；本机是用 adb 手动拉起的（`adb shell "nohup /data/local/tmp/shizuku >/dev/null 2>&1 &"`），重启后不自动运行。
 - 手机全局代理：`127.0.0.1:8888`（系统里仍设置着，代理 App 可能没开）；OpenPhoneUse 当前设置为**不使用**该代理。
 - 模型：OpenAI 兼容 · `dashscope.aliyuncs.com` · `deepseek-v4.1-flash-1017`（第 5 项未改动）。
-- 测试数据：会话列表里新增第 3/5 项验收用的 “Open Settings, scroll down…” 等会话（conv 15–21）；可按需删除。
+- 测试数据：会话列表里新增第 3/5/6 项验收用的 “Open Settings…” “Write a doc…” 等会话（conv 15–24）；可按需删除。第 6 项的测试文档已删除；`run_checkpoints` 只剩 conv 8 的旧 `FAILED` 行（7 天后清理）。
+- Docs：`files/docs` 为空（测试文档已删），抽屉 → Docs 可新建。
 - **安全**：用户的模型 API key 已在聊天里出现过，建议轮换；换 key 后：设置 → 其他 → 粘贴新 key → 保存。
 
 ---
 
 ## 4. 剩余任务
 
-第 1–5 项已完成（第 3 项含完整续跑验收）；剩余第 6、7 项。
+第 1–6 项已完成；剩余第 7 项中文主界面。
 
-### 第 3 项：断点续跑（已完成，含完整验收）
+### 第 6 项：文字/代码输入加速（已完成）
 
-真机“中断 → 继续跑完”已通过，见 2.3。
-
-### 第 5 项：自动维持无障碍（已完成）
-
-已完成，见 2.6。自动修复依赖 Shizuku 已启动；重启后只能通知 + 一键恢复（非 root 的 Shizuku 不会自启）。唯一未真机复现的是“重启后的开机通知”，逻辑与失败通知共用，规则由单测覆盖。
-
-### 第 6 项：文字/代码输入加速
-
-已确认决策：
-
-- 内置编辑器（推荐落点）；接受“所有文件访问”；补剪贴板、批量填表。
-- 第一阶段可先做内置编辑器，文件工作区可选。
-
-计划改动：
-
-1. `ui/docs/DocsScreen.kt` + `agent/DocsModule.kt`：文档存 `filesDir/docs/*.md`，工具 `write_doc/append_doc/read_doc/list_docs`；页面提供复制/插入当前 App。
-2. 剪贴板工具 `copy_text` / `paste_text`。
-3. `type_text` 增加 `mode: replace|append`、`observe: false`（默认 true）。
-4. `fill_fields`：一次调用填多个字段，只读一次屏。
-5. 可选：`read_file/write_file/append_file` + 文件浏览器（需要“所有文件访问”）。
-6. 更新工具描述与 `ToolSpecsPinTest`；补测试。
+已完成，见 2.7。文件工作区/文件浏览器（第 5 条可选）未做。
 
 ### 第 7 项：中文主界面
 
@@ -243,6 +243,9 @@ adb install -r app\build\outputs\apk\debug\app-debug.apk
 12. **`OVERLAY_FAILED` 未真机复现**：服务在线但系统拒绝浮窗的分支，只有映射单测和代码审查覆盖。
 13. **诊断日志无清理入口**：文件自动封顶约 200KB，暂不做“清空日志”按钮。
 14. **开机通知未真机验证**：`BOOT_COMPLETED` 分支与失败通知共用同一套代码，规则由 `AccessibilityKeeperTest` 覆盖。
+15. **文档在 App 私有目录**：`files/docs` 不在备份里（`allowBackup=false`），卸载或清除数据会一起删除；需要长期保留的文档请先 Copy 到别处。
+16. **paste_text 依赖目标 App**：不支持 ACTION_PASTE 的输入框会失败，提示改用 type_text；复制到剪贴板时系统会显示“已复制”提示（Android 13+）。
+17. **fill_fields 不提交**：只填字段，不按回车；发送/保存仍需模型单独调用并走现有确认卡。
 
 ---
 
@@ -257,13 +260,16 @@ adb install -r app\build\outputs\apk\debug\app-debug.apk
 - `ui/chat/FailureCard.kt`, `ui/settings/DiagnosticsPage.kt`
 - `i18n/Zh.kt`, `i18n/LanguagePrefs.kt`
 - 第 5 项：`service/AccessibilityKeeper.kt`, `service/AccessibilityKeeperWorker.kt`, `app/RunForegroundService.kt`
+- 第 6 项：`files/DocsStore.kt`, `agent/DocsModule.kt`, `agent/ClipboardModule.kt`, `ui/docs/DocsScreen.kt`
 - 测试：`ShizukuCommandsTest.kt`, `ResumeNoteTest.kt`, `LangTest.kt`, `CompatibleModelsTest.kt`
 - 测试（第 4 项）：`RunFailureTest.kt`, `DiagnosticsTest.kt`
 - 测试（第 5 项）：`AccessibilityKeeperTest.kt`
+- 测试（第 6 项）：`DocsStoreTest.kt`、`ToolExecutorTest.kt`（fill_fields/append/paste_text）
 
 主要修改：
 
 - `AgentRunner.kt`、`AgentLoop.kt`、`Helper.kt`、`ScreenToolSpecs.kt`
+- 第 6 项：`DeviceController.kt`、`AccessibilityDeviceController.kt`、`ToolRegistry.kt`、`DrawerContent.kt`、`MainActivity.kt`、`ToolSpecsPinTest.kt`
 - `OverlaySession.kt`、`ToolExecutor.kt`（第 5 项：掉线等待与浮窗重建）
 - `SettingsStore.kt`、`SettingsScreen.kt`、`SettingsChoices.kt`、`ModelSheet.kt`、`Permissions.kt`、`Notifier.kt`
 - `ChatDbSchema.kt`、`ChatRepository.kt`、`SqliteChatRepository.kt`
@@ -293,10 +299,9 @@ adb install -r app\build\outputs\apk\debug\app-debug.apk
 
 ## 8. 新对话建议开场
 
-> “继续 G:\PhoneApp\openphone 的 OpenPhoneUse 改进。先读 HANDOFF.md 和 git status，确认第 3/5 项验收已完成、工作区干净；然后开始第 6 项：文字/代码输入加速。不要改模型配置，不要动已保存的 key。”
+> “继续 G:\PhoneApp\openphone 的 OpenPhoneUse 改进。先读 HANDOFF.md 和 git status，确认第 3/5/6 项已完成、工作区干净；然后开始第 7 项：中文主界面。不要改模型配置，不要动已保存的 key。”
 
 建议顺序：
 
 1. 先跑一次 `git status` + `:app:testDebugUnitTest --rerun-tasks` 确认基线。
-2. 第 6 项：内置编辑器/剪贴板/批量填表。
-3. 第 7 项：中文主界面。
+2. 第 7 项：中文主界面，逐页真机验收。

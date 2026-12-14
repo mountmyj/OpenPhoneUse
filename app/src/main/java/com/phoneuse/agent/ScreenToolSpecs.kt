@@ -65,15 +65,50 @@ internal object ScreenToolSpecs {
         ),
         ToolSpec(
             "type_text",
-            "Type text into an editable element. Set submit to press the keyboard action key afterwards.",
+            "Type text into an editable element. mode append keeps the field's text and adds to it; observe false " +
+                "skips reading the screen afterwards (call get_screen when you need it). Set submit to press the " +
+                "keyboard action key afterwards.",
             schema(
                 required = listOf("index", "text"),
                 props = mapOf(
                     "index" to index,
                     "text" to prop("string", "Text to enter."),
+                    "mode" to enumProp("replace clears the field first (default); append adds after what it holds.", listOf("replace", "append")),
+                    "observe" to prop("boolean", "Read the screen after typing (default true). false saves time on long forms."),
                     "submit" to prop("boolean", "Press Enter/Search after typing."),
                     "user_authorized" to prop("boolean", "True if the user explicitly asked to send this text."),
                 ) + RiskJudge.PROPS,
+            ),
+        ),
+        ToolSpec(
+            "paste_text",
+            "Paste the clipboard into an editable element (use copy_text first). For fields whose app refuses typed " +
+                "text; it does not press Enter.",
+            schema(required = listOf("index"), props = mapOf("index" to index)),
+        ),
+        ToolSpec(
+            "fill_fields",
+            "Fill several editable fields, on the screen you saw, in one call: one screen read instead of one per " +
+                "field. Each field names an element by index or by its visible label, and the text to enter. " +
+                "Passwords, card and ID fields are refused, and nothing is submitted: send or save with a separate, " +
+                "confirmed step.",
+            schema(
+                required = listOf("fields"),
+                props = mapOf(
+                    "fields" to buildJsonObject {
+                        put("type", "array")
+                        put("description", "Fields to fill, in the order to fill them.")
+                        putJsonObject("items") {
+                            put("type", "object")
+                            putJsonObject("properties") {
+                                putJsonObject("index") { put("type", "integer"); put("description", "Element number shown as [n] on the screen.") }
+                                putJsonObject("target") { put("type", "string"); put("description", "The field's visible label or hint, instead of index.") }
+                                putJsonObject("text") { put("type", "string"); put("description", "Text to enter.") }
+                            }
+                            putJsonArray("required") { add(JsonPrimitive("text")) }
+                        }
+                    },
+                ),
             ),
         ),
         ToolSpec(
