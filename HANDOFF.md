@@ -8,11 +8,11 @@
 
 ## 0. 当前状态（先看这里）
 
-- 已完成：第 1 项一键授权、第 2 项步数上限、第 3 项断点续跑、第 4 项详细错误信息与诊断、第 5 项自动维持无障碍。
+- 已完成：第 1 项一键授权、第 2 项步数上限、第 3 项断点续跑（含完整续跑验收）、第 4 项详细错误信息与诊断、第 5 项自动维持无障碍。
 - 工作区干净；真机已安装 **0.0.11 debug**。
 - 真机：vivo V1916A / Android 11（SDK 30），USB `a0d33cc1`；无障碍已开启；“自动维持无障碍”开关为开。
 - 模型：OpenAI 兼容 · `dashscope.aliyuncs.com` · `deepseek-v4.1-flash-1017`。**不要改配置，不要动已保存的 key。**
-- 下一项：第 3 项“续跑到结束”的完整真机验收（第 5 项已具备条件），然后第 6、7 项。
+- 下一项：**第 6 项 文字/代码输入加速**（第 4 节），然后第 7 项中文主界面。
 - 第 4 项唯一未真机复现的分支：`OVERLAY_FAILED`（服务在线但系统拒绝浮窗），由单测和代码审查覆盖。
 
 ---
@@ -74,7 +74,7 @@ adb install -r app\build\outputs\apk\debug\app-debug.apk
   - `app/src/test/java/com/phoneuse/app/ResumeNoteTest.kt`
 - 改动：`ChatDbSchema.kt`、`ChatRepository.kt`、`SqliteChatRepository.kt`、`AgentRunner.kt`、`RunSteps.kt`、`ChatViewModel.kt`、`ChatScreen.kt`、`MainActivity.kt`、`ConversationStart.kt`、`ChatDbSchemaTest.kt`。
 - 已验证：真机横幅、续跑步骤累加（5→9→13→21）、force-stop 后冷启动提示、Discard 删除断点。
-- **未完成**：完整“续跑到任务结束”会被 vivo 后台掉无障碍打断，等第 5 项解决。
+- **完整端到端已通过**（第 5 项之后）：长任务跑到第 4 步时停掉 Shizuku 并删除无障碍 → 任务以 `SERVICE_LOST` 停下并留下断点 → 横幅“Task interrupted after 4 steps” → 重新启动 Shizuku 点 **Resume** → 从当前 Settings 屏幕继续、自动恢复无障碍、跑到 `FINISHED`（5 步）；用户消息只有一条，答案正确（“最后一项是 帐号与同步”）。
 
 ### 2.4 代理、Qwen 配置与中文（本次新增）
 
@@ -172,14 +172,18 @@ adb install -r app\build\outputs\apk\debug\app-debug.apk
 - Shizuku：`moe.shizuku.privileged.api` 13.6.0，服务端已启动；本机是用 adb 手动拉起的（`adb shell "nohup /data/local/tmp/shizuku >/dev/null 2>&1 &"`），重启后不自动运行。
 - 手机全局代理：`127.0.0.1:8888`（系统里仍设置着，代理 App 可能没开）；OpenPhoneUse 当前设置为**不使用**该代理。
 - 模型：OpenAI 兼容 · `dashscope.aliyuncs.com` · `deepseek-v4.1-flash-1017`（第 5 项未改动）。
-- 测试数据：会话列表里新增第 5 项验收用的 “Open Settings, scroll down…” 等会话（conv 15–19）；可按需删除。
+- 测试数据：会话列表里新增第 3/5 项验收用的 “Open Settings, scroll down…” 等会话（conv 15–21）；可按需删除。
 - **安全**：用户的模型 API key 已在聊天里出现过，建议轮换；换 key 后：设置 → 其他 → 粘贴新 key → 保存。
 
 ---
 
 ## 4. 剩余任务
 
-第 1–5 项已完成；剩余第 3 项完整验收、第 6、7 项。
+第 1–5 项已完成（第 3 项含完整续跑验收）；剩余第 6、7 项。
+
+### 第 3 项：断点续跑（已完成，含完整验收）
+
+真机“中断 → 继续跑完”已通过，见 2.3。
 
 ### 第 5 项：自动维持无障碍（已完成）
 
@@ -216,10 +220,10 @@ adb install -r app\build\outputs\apk\debug\app-debug.apk
 3. 新增 `ZhTest`：中文模式下主界面关键文案不得回落英文（至少首页、聊天、输入框、Resume、错误卡）。
 4. 真机切中文逐页验收（首页/聊天/抽屉/输入/卡片/浮窗/通知），并检查截断与按钮宽度。
 
-### 下一项：第 3 项完整验收
+### 收尾
 
-- 第 5 项已具备条件：做一次“中断 → 续跑 → 真正跑完”的真机验收（可在任务中途删无障碍，确认自动恢复后续跑仍能结束）。
 - 清理测试会话/断点（可选）。
+- 开始第 6 项：文字/代码输入加速。
 
 ---
 
@@ -289,11 +293,10 @@ adb install -r app\build\outputs\apk\debug\app-debug.apk
 
 ## 8. 新对话建议开场
 
-> “继续 G:\PhoneApp\openphone 的 OpenPhoneUse 改进。先读 HANDOFF.md 和 git status，确认第 5 项提交在历史里、工作区干净；然后做第 3 项完整续跑验收。不要改模型配置，不要动已保存的 key。”
+> “继续 G:\PhoneApp\openphone 的 OpenPhoneUse 改进。先读 HANDOFF.md 和 git status，确认第 3/5 项验收已完成、工作区干净；然后开始第 6 项：文字/代码输入加速。不要改模型配置，不要动已保存的 key。”
 
 建议顺序：
 
 1. 先跑一次 `git status` + `:app:testDebugUnitTest --rerun-tasks` 确认基线。
-2. 第 3 项：中断 → 续跑 → 真正跑完（可在中途删无障碍验证第 5 项）。
-3. 第 6 项：内置编辑器/剪贴板/批量填表。
-4. 第 7 项：中文主界面。
+2. 第 6 项：内置编辑器/剪贴板/批量填表。
+3. 第 7 项：中文主界面。
