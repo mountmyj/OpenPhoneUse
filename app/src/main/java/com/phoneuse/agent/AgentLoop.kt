@@ -36,6 +36,9 @@ import java.net.URISyntaxException
 import java.util.Base64
 import java.util.concurrent.atomic.AtomicBoolean
 
+/** [AgentEvent.Failed.code] when the accessibility service went away: the run can be resumed. */
+internal const val CODE_SERVICE_LOST = "service_lost"
+
 sealed interface AgentEvent {
     data object Thinking : AgentEvent
     data class Acting(val description: String, val stepId: Int? = null) : AgentEvent
@@ -136,6 +139,11 @@ class AgentLoop(
     private val executor: ToolExecutor,
     private val steering: SteeringQueue,
     private val maxSteps: Int = 150,
+    /**
+     * Asked when [maxSteps] model calls are used (0 = no limit, asked at the safety ceiling instead):
+     * true continues with another [maxSteps], false ends the run. Null = stop at the limit.
+     */
+    private val onLimitReached: (suspend (Int) -> Boolean)? = null,
     private val instructions: String = AgentPrompt.INSTRUCTIONS,
     private val appTips: (suspend (packageName: String) -> String?)? = null,
     /** Receives each step's [StepTimings] (logged to logcat by the app); null = not measured. */
@@ -200,8 +208,7 @@ class AgentLoop(
         } catch (e: CancellationException) {
             throw e
         } catch (e: ServiceUnavailableException) {
-            AgentEvent.Failed(tr("Accessibility service was turned off", "접근성 서비스가 꺼졌어요"))
-        } catch (e: Fail) {
+            AgentEvent.Failed(tr("Accessibility service was turned off", "접근성 서비스가 꺼졌어요"), CODE_SERVICE_LOST)        } catch (e: Fail) {
             AgentEvent.Failed(e.message, e.code)
         } catch (e: Exception) {
             AgentEvent.Failed(tr("Error: ${e.message}", "오류: ${e.message}"))
@@ -324,12 +331,17 @@ class AgentLoop(
         }
 
         var step = 0
+        var budget = if (maxSteps > 0) maxSteps else HARD_MAX_STEPS
         // The screen of the last step may still change (see Speculation); the next model call watches it.
         var watch: ScreenWatch? = null
         var overflowRetried = false
         while (true) {
             addSteering(input)
-            if (step >= maxSteps) throw Fail(tr("Step limit exceeded", "단계 한도 초과"))
+            if (step >= budget) {
+                val more = onLimitReached?.invoke(step) == true
+                if (!more) throw Fail(tr("Stopped after $step steps", "${step}단계에서 멈췄어요"))
+                budget = step + if (maxSteps > 0) maxSteps else HARD_MAX_STEPS
+            }
             step++
             emit(AgentEvent.Thinking)
             trimToBudget()
@@ -849,6 +861,9 @@ class AgentLoop(
 
         /** Default [inputBudgetChars]. */
         const val INPUT_BUDGET_CHARS = 300_000
+
+        /** With no step limit, the run still asks at this many steps, as a guard against runaway cost. */
+        const val HARD_MAX_STEPS = 2_000
 
         /** A trim goes down to this share of the budget, so the next one is many steps away. */
         const val TRIM_TARGET = 0.6

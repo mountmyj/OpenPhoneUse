@@ -408,7 +408,7 @@ class StepDescriptionLoopTest {
         // With no turn left to ask again, the run stops at the limit: the loop does not take the text for the answer.
         val (limited, stopped) = run(maxSteps = 2)
         assertEquals(2, limited.inputs.size)
-        assertEquals(AgentEvent.Failed("단계 한도 초과"), stopped.last())
+        assertEquals(AgentEvent.Failed("2단계에서 멈췄어요"), stopped.last())
     }
 
     private data class SteeredRun(val requests: Int, val taps: Int, val freshRefForSecondTap: Boolean, val secondTapNoteRead: Boolean)

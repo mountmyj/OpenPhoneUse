@@ -2,6 +2,7 @@ package com.phoneuse.chat
 
 import android.content.ContentValues
 import android.content.Context
+import android.database.Cursor
 import android.database.sqlite.SQLiteDatabase
 import com.phoneuse.cards.CardSpec
 import kotlinx.coroutines.Dispatchers
@@ -122,6 +123,7 @@ class SqliteChatRepository(private val helper: ChatDb, private val attachmentsDi
                 arrayOf(conversationId.toString()),
             ).use { c -> buildList { while (c.moveToNext()) addAll(AttachmentsColumn.decode(c.getString(0))) } }
             db.delete("messages", "conversation_id = ?", arrayOf(conversationId.toString()))
+            db.delete("run_checkpoints", "conversation_id = ?", arrayOf(conversationId.toString()))
             db.delete("conversations", "id = ?", arrayOf(conversationId.toString()))
             attached
         }
@@ -139,6 +141,78 @@ class SqliteChatRepository(private val helper: ChatDb, private val attachmentsDi
         write { db ->
             db.update("conversations", ContentValues().apply { put("third_party_seen", 1) }, "id = ?", arrayOf(conversationId.toString()))
         }
+    }
+
+    override fun checkpoint(conversationId: Long): Flow<RunCheckpoint?> = version.map {
+        helper.readableDatabase.query(
+            CHECKPOINT_TABLE,
+            CHECKPOINT_COLUMNS,
+            "conversation_id = ?", arrayOf(conversationId.toString()), null, null, null,
+        ).use { c -> if (c.moveToFirst()) decodeCheckpoint(c) else null }
+    }.flowOn(Dispatchers.IO)
+
+    override suspend fun saveCheckpoint(checkpoint: RunCheckpoint) {
+        write { db ->
+            db.insertWithOnConflict("run_checkpoints", null, ContentValues().apply {
+                put("conversation_id", checkpoint.conversationId)
+                put("request", checkpoint.request)
+                put("steps_json", StepsCodec.encode(checkpoint.steps))
+                checkpoint.plan?.let { put("plan", it) }
+                checkpoint.lastAction?.let { put("last_action", it) }
+                put("saw_card", if (checkpoint.sawCard) 1 else 0)
+                put("draft_text", checkpoint.draft)
+                put("status", checkpoint.status.name)
+                put("started_at", checkpoint.startedAt)
+                put("updated_at", checkpoint.updatedAt)
+            }, SQLiteDatabase.CONFLICT_REPLACE)
+        }
+    }
+
+    override suspend fun deleteCheckpoint(conversationId: Long) {
+        write { db -> db.delete("run_checkpoints", "conversation_id = ?", arrayOf(conversationId.toString())) }
+    }
+
+    override suspend fun latestResumable(notBefore: Long): RunCheckpoint? = withContext(Dispatchers.IO) {
+        helper.readableDatabase.query(
+            CHECKPOINT_TABLE, CHECKPOINT_COLUMNS,
+            "status IN ('RUNNING', 'STOPPED') AND updated_at >= ?", arrayOf(notBefore.toString()),
+            null, null, "updated_at DESC", "1",
+        ).use { c -> if (c.moveToFirst()) decodeCheckpoint(c) else null }
+    }
+
+    override suspend fun resumableIds(notBefore: Long): Set<Long> = withContext(Dispatchers.IO) {
+        helper.readableDatabase.query(
+            CHECKPOINT_TABLE, arrayOf("conversation_id"),
+            "status IN ('RUNNING', 'STOPPED') AND updated_at >= ?", arrayOf(notBefore.toString()),
+            null, null, null,
+        ).use { c -> buildSet { while (c.moveToNext()) add(c.getLong(0)) } }
+    }
+
+    override suspend fun pruneCheckpoints(before: Long) {
+        write { db ->
+            db.delete("run_checkpoints", "updated_at < ? OR status = 'DONE'", arrayOf(before.toString()))
+        }
+    }
+
+    private fun decodeCheckpoint(c: Cursor): RunCheckpoint = RunCheckpoint(
+        conversationId = c.getLong(0),
+        request = c.getString(1),
+        steps = StepsCodec.decode(c.getString(2)),
+        plan = if (c.isNull(3)) null else c.getString(3),
+        lastAction = if (c.isNull(4)) null else c.getString(4),
+        sawCard = c.getInt(5) != 0,
+        draft = c.getString(6),
+        status = runCatching { CheckpointStatus.valueOf(c.getString(7)) }.getOrDefault(CheckpointStatus.FAILED),
+        startedAt = c.getLong(8),
+        updatedAt = c.getLong(9),
+    )
+
+    private companion object {
+        const val CHECKPOINT_TABLE = "run_checkpoints"
+        val CHECKPOINT_COLUMNS = arrayOf(
+            "conversation_id", "request", "steps_json", "plan", "last_action", "saw_card",
+            "draft_text", "status", "started_at", "updated_at",
+        )
     }
 
     private suspend fun <T> write(block: (SQLiteDatabase) -> T): T = withContext(Dispatchers.IO) {

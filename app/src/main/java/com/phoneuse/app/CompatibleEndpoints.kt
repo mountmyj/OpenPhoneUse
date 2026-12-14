@@ -28,6 +28,8 @@ object CompatibleEndpoints {
         Preset("Z.ai (GLM)", "https://api.z.ai/api/paas/v4/"),
         // Alibaba Cloud Model Studio, international (Singapore). Keys are bound to their region.
         Preset("Qwen", "https://dashscope-intl.aliyuncs.com/compatible-mode/v1/"),
+        // The China platform; a key from one region does not work on the other.
+        Preset("Qwen (China)", "https://dashscope.aliyuncs.com/compatible-mode/v1/"),
         Preset("MiniMax", "https://api.minimax.io/v1/"),
         Preset("Hugging Face", "https://router.huggingface.co/v1/"),
         Preset("NVIDIA", "https://integrate.api.nvidia.com/v1/"),

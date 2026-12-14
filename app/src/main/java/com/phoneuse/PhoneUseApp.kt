@@ -3,12 +3,14 @@ package com.phoneuse
 import android.app.Application
 import com.phoneuse.app.AppGraph
 import com.phoneuse.i18n.Lang
+import com.phoneuse.i18n.LanguagePrefs
 import org.osmdroid.config.Configuration
 import java.io.File
 
 class PhoneUseApp : Application() {
     override fun onCreate() {
         super.onCreate()
+        Lang.setOverride(LanguagePrefs.get(this))
         updateLanguage(resources.configuration)
         // OSM tile policy: identify the app; keep tiles in the cache dir (no storage permission needed).
         Configuration.getInstance().apply {

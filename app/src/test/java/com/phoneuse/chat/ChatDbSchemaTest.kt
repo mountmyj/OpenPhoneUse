@@ -211,7 +211,7 @@ class ChatDbSchemaTest {
 
     @Test
     fun freshSchemaMatchesMigratedOne() {
-        assertEquals(9, ChatDbSchema.VERSION)
+        assertEquals(10, ChatDbSchema.VERSION)
         val messages = ChatDbSchema.create.single { it.startsWith("CREATE TABLE messages") }
         assertTrue(messages, "cards_json TEXT" in messages)
         assertTrue(messages, "steps_json TEXT NOT NULL" in messages)
@@ -222,11 +222,29 @@ class ChatDbSchemaTest {
         }
         val migrated = db().use { c ->
             c.exec(*v2.toTypedArray())
-            c.exec(*ChatDbSchema.migrations(2, 9).toTypedArray())
+            c.exec(*ChatDbSchema.migrations(2, 10).toTypedArray())
             c.schema()
         }
         assertEquals(fresh, migrated)
-        assertTrue(fresh.containsAll(listOf("table:memories", "table:memories_fts", "table:messages_fts", "table:app_tips", "table:notifications", "table:notification_facts", "table:money_events", "table:parcels", "table:understand_calls", "table:app_routes")))
+        assertTrue(fresh.containsAll(listOf("table:memories", "table:memories_fts", "table:messages_fts", "table:app_tips", "table:notifications", "table:notification_facts", "table:money_events", "table:parcels", "table:understand_calls", "table:app_routes", "table:run_checkpoints")))
+    }
+
+    @Test
+    fun migratesV9ToV10AddsRunCheckpoints() {
+        db().use { c ->
+            c.exec(*v2.toTypedArray())
+            c.exec(*ChatDbSchema.migrations(2, 9).toTypedArray())
+            c.exec("INSERT INTO conversations (id, title, updated_at) VALUES (1, '중단된 작업', 10)")
+            val sql = ChatDbSchema.migrations(9, 10)
+            assertEquals(2, sql.size)
+            c.exec(*sql.toTypedArray())
+            c.exec(
+                "INSERT INTO run_checkpoints (conversation_id, request, steps_json, plan, last_action, saw_card, " +
+                    "draft_text, status, started_at, updated_at) VALUES (1, '정리해 줘', '[]', NULL, NULL, 0, '', 'RUNNING', 1, 2)",
+            )
+            assertEquals(listOf(1L), c.longs("SELECT COUNT(*) FROM run_checkpoints WHERE status = 'RUNNING'"))
+            assertEquals(listOf(1L), c.longs("SELECT conversation_id FROM run_checkpoints"))
+        }
     }
 
     @Test

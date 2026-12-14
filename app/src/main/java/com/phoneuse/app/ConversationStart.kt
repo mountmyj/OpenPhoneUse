@@ -36,9 +36,10 @@ object ConversationStart {
      * not carry two user turns in a row (the model might redo the unfinished action). The run may have read text
      * the user did not write before it died, so the conversation is flagged third-party. Returns the ids marked.
      */
-    suspend fun markInterrupted(chats: ChatRepository, startedAt: Long, text: String): List<Long> {
+    suspend fun markInterrupted(chats: ChatRepository, startedAt: Long, text: String, skip: Set<Long> = emptySet()): List<Long> {
         val marked = ArrayList<Long>()
         for (c in chats.conversations().first()) {
+            if (c.id in skip) continue
             val last = chats.messages(c.id).first().lastOrNull() ?: continue
             if (last.role != MessageRole.USER || last.createdAt >= startedAt) continue
             if (chats.addMessage(c.id, MessageRole.ASSISTANT, text, thirdParty = true) != ChatRepository.NO_MESSAGE) marked += c.id

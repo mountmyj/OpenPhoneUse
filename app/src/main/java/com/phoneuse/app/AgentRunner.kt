@@ -9,6 +9,7 @@ import android.os.SystemClock
 import android.util.Log
 import android.widget.Toast
 import com.phoneuse.agent.AgentEvent
+import com.phoneuse.agent.CODE_SERVICE_LOST
 import com.phoneuse.agent.AgentLoop
 import com.phoneuse.agent.SteeringQueue
 import com.phoneuse.agent.ToolExecutor
@@ -37,6 +38,8 @@ import com.phoneuse.chat.ChatRepository
 import com.phoneuse.chat.HistoryBuilder
 import com.phoneuse.chat.ImageBudget
 import com.phoneuse.chat.MessageRole
+import com.phoneuse.chat.CheckpointStatus
+import com.phoneuse.chat.RunCheckpoint
 import com.phoneuse.chat.StepLog
 import com.phoneuse.files.AndroidExifReader
 import com.phoneuse.files.AttachmentStore
@@ -47,8 +50,10 @@ import com.phoneuse.model.ModelException
 import com.phoneuse.phone.AndroidMessaging
 import com.phoneuse.phone.AndroidPhone
 import com.phoneuse.phone.RunTrigger
+import com.phoneuse.risk.RiskCategory
 import com.phoneuse.model.ModelOptions
 import com.phoneuse.model.OpenAiResponsesClient
+import com.phoneuse.model.InputItem
 import com.phoneuse.service.PhoneUseAccessibilityService
 import com.phoneuse.ui.MainActivity
 import kotlinx.coroutines.CancellationException
@@ -268,6 +273,8 @@ class AgentRunner(
         suggested: Boolean = false,
         /** No "already running" toast: a routine firing in the background defers its run by itself. */
         quiet: Boolean = source == Source.ROUTINE,
+        /** Continue this interrupted run instead of starting a new message (see [resume]). */
+        resume: RunCheckpoint? = null,
     ): Boolean {
         if (source == Source.ASSIST && PhoneUseAccessibilityService.instance?.overlay == null) {
             if (!quiet) toast(if (running.value) tr("Already running", "이미 실행 중이에요") else NO_SERVICE)
@@ -285,7 +292,7 @@ class AgentRunner(
             overlay = o
             session = o
             // Lazy: the job is published before it can run, so stop() can never miss it.
-            scope.launch(start = CoroutineStart.LAZY) { run(conversationId, text, source, o, files, routine, suggested) }
+            scope.launch(start = CoroutineStart.LAZY) { run(conversationId, text, source, o, files, routine, suggested, resume) }
                 .also { job = it }
         }
         if (launched == null) {
@@ -313,6 +320,10 @@ class AgentRunner(
         job?.cancel()
     }
 
+    /** Continues [checkpoint]'s task in its conversation, without storing the request again. */
+    fun resume(checkpoint: RunCheckpoint): Boolean =
+        send(checkpoint.conversationId, checkpoint.request, Source.APP, resume = checkpoint)
+
     /** Stops the run and waits until it has ended: its reply, memories and tips are written (or dropped) by then. */
     suspend fun stopAndWait() {
         job?.cancelAndJoin()
@@ -335,6 +346,7 @@ class AgentRunner(
         attachments: List<Attachment> = emptyList(),
         routine: RoutineRun? = null,
         suggested: Boolean = false,
+        resume: RunCheckpoint? = null,
     ) {
         // The run's state lives in [RunState] and its body in [runBody]: the end below stays in a small method.
         // A Stop used to abort the process here (ART: 'divide by zero' with a pending JobCancellationException)
@@ -342,11 +354,13 @@ class AgentRunner(
         // back and the running-task notification stayed.
         val st = RunState(RunSteps { _liveSteps.value = it })
         try {
-            runBody(st, conversationId, text, source, overlay, attachments, routine, suggested)
+            runBody(st, conversationId, text, source, overlay, attachments, routine, suggested, resume)
         } finally {
             st.watcher?.cancel()
             val runJob = currentCoroutineContext().job
             withContext(NonCancellable) {
+                // The row is removed when the run finished; stopped and failed runs stay for the resume banner.
+                st.sink?.finish(checkpointOf(st, text, st.outcome.checkpointStatus()))
                 // The run slot is freed by the job's completion (RunSlot, see send()), never here.
                 endRun(
                     EndOfRun(
@@ -370,6 +384,7 @@ class AgentRunner(
         attachments: List<Attachment>,
         routine: RoutineRun?,
         suggested: Boolean,
+        resume: RunCheckpoint?,
     ) {
         st.runJob = currentCoroutineContext()[Job]
         // Read once: getters in this very large method trip a D8 register bug (VerifyError on device).
@@ -383,6 +398,9 @@ class AgentRunner(
             // A routine never turns the screen on by itself (it may fire at 3 a.m.); it only keeps a lit one on.
             awake.hold(wakeUp = source != Source.ROUTINE)
             st.watcher = scope.launch {
+                // Wait until this run's service is connected first: a run started right after the service
+                // reconnected must not see the initial false and cancel itself.
+                PhoneUseAccessibilityService.connected.first { it }
                 PhoneUseAccessibilityService.connected.first { !it }
                 st.serviceLost.set(true)
                 st.runJob?.cancel()
@@ -394,11 +412,18 @@ class AgentRunner(
             val firstId = conversationId ?: chats.createConversation(Attachment.title(text, attachments, TITLE_CHARS))
             st.conversation = firstId
             _activeConversation.value = firstId
+            st.startedAt = System.currentTimeMillis()
+            st.sink = CheckpointSink(chats, scope)
             // One image budget per request: this message's photos first, then the newest earlier ones
             // (re-read from app storage).
             val budget = ImageBudget()
-            val message = withContext(Dispatchers.IO) {
-                HistoryBuilder.userItem(text, attachments, withContent = true, loadImage = budget.load(attachmentStore::loadImage))
+            val message = if (resume != null) {
+                // The request is already the last user message of the history; this turn only says to continue.
+                InputItem.UserText(tr("Continue", "계속"))
+            } else {
+                withContext(Dispatchers.IO) {
+                    HistoryBuilder.userItem(text, attachments, withContent = true, loadImage = budget.load(attachmentStore::loadImage))
+                }
             }
             // A routine run starts only from its saved prompt; earlier runs stay in the chat for display.
             val history = if (!source.usesHistory()) {
@@ -408,9 +433,28 @@ class AgentRunner(
                     HistoryBuilder.build(chats.messages(firstId).first(), loadImage = budget.load(attachmentStore::loadImage))
                 }
             }
-            // A conversation deleted meanwhile (retention, another screen): the run moves to a new one.
-            val id = storeUserMessage(firstId, text, attachments, source.messageIsThirdParty(routine, suggested, attachments))
-            st.conversation = id
+            if (resume == null) {
+                // A conversation deleted meanwhile (retention, another screen): the run moves to a new one.
+                st.conversation = storeUserMessage(firstId, text, attachments, source.messageIsThirdParty(routine, suggested, attachments))
+            } else {
+                st.priorSteps = resume.steps
+                st.plan = resume.plan
+                st.lastAction = resume.lastAction
+                st.sawCard = resume.sawCard
+                // A card before the interruption may have approved a payment, send or delete: ask again.
+                if (resume.sawCard && !chatGate.confirm(
+                        RiskCategory.CHANGE,
+                        tr("The task stopped after a confirmation step. Resume it?", "확인 단계 뒤에 작업이 멈췄어요. 이어서 할까요?"),
+                    )
+                ) {
+                    // Nothing is stored: the banner stays and the user can decide later.
+                    st.outcome = RunOutcome.CANCELLED
+                    finishing = true
+                    return
+                }
+            }
+            saveCheckpoint(st, text)
+            val id = st.conversation ?: firstId
             if (source == Source.ASSIST && !engage()) {
                 st.reply = msg.noService
                 toast(msg.noService)
@@ -498,19 +542,21 @@ class AgentRunner(
                     true
                 },
             )
+            val gate = RoutingUserGate(overlay.gate, chatGate) { overlay.active }.let { inner ->
+                // Nobody may be watching a routine: say a question is waiting, and give up after a while.
+                if (source != Source.ROUTINE) {
+                    inner
+                } else {
+                    // The waiting card is announced by announceCards (with Approve / Deny where allowed).
+                    TimedUserGate(inner, TimedUserGate.ROUTINE_TIMEOUT_MS)
+                }
+            }
+            val stepLimit = settings.stepLimit.first()
             val loop = AgentLoop(
                 model,
                 ToolExecutor(
                     LiveDeviceController,
-                    RoutingUserGate(overlay.gate, chatGate) { overlay.active }.let { gate ->
-                        // Nobody may be watching a routine: say a question is waiting, and give up after a while.
-                        if (source != Source.ROUTINE) {
-                            gate
-                        } else {
-                            // The waiting card is announced by announceCards (with Approve / Deny where allowed).
-                            TimedUserGate(gate, TimedUserGate.ROUTINE_TIMEOUT_MS)
-                        }
-                    },
+                    gate,
                     if (Environment.isExternalStorageManager()) {
                         FileTools(Environment.getExternalStorageDirectory(), AndroidExifReader())
                     } else {
@@ -539,6 +585,14 @@ class AgentRunner(
                     st.runExecutor = it
                 },
                 queue,
+                maxSteps = stepLimit,
+                // At the limit the run asks instead of failing; the same input and plan continue, so nothing is redone.
+                onLimitReached = { steps ->
+                    gate.confirm(
+                        RiskCategory.CHANGE,
+                        tr("Continue after $steps steps?", "${steps}단계를 마쳤어요. 계속할까요?"),
+                    )
+                },
                 instructions = instructions,
                 onTimings = { Log.i(TAG, "timing ${it.format()}") },
                 helperModel = helperModel,
@@ -551,7 +605,15 @@ class AgentRunner(
             )
             steps = st.runSteps
             steering = queue
-            loop.run(history, message.text, observeFirst = source == Source.ASSIST, images = message.images, attached = attachments.isNotEmpty(), note = memoryNote).collect { event ->
+            val resumeNote = resume?.let(ResumeNote::build)
+            loop.run(
+                history,
+                message.text,
+                observeFirst = source == Source.ASSIST || resume != null,
+                images = message.images,
+                attached = attachments.isNotEmpty(),
+                note = listOfNotNull(resumeNote, memoryNote).filter { it.isNotBlank() }.joinToString("\n\n").takeIf { it.isNotBlank() },
+            ).collect { event ->
                 when (event) {
                     AgentEvent.Thinking -> {
                         st.modelCalls.incrementAndGet()
@@ -569,19 +631,35 @@ class AgentRunner(
                     is AgentEvent.TextDelta -> {
                         rawStream += event.text
                         _streamingText.value = WebSearch.stripMarks(rawStream)
+                        if (SystemClock.elapsedRealtime() - st.lastCheckpointAt >= CHECKPOINT_EVERY_MS) saveCheckpoint(st, text)
                     }
                     // Handled before the loop touches the device, so touches are blocked in time.
                     AgentEvent.DeviceUse -> {
                         st.deviceUsed = true
                         if (!engage()) throw NoServiceException()
                     }
-                    is AgentEvent.Acting -> st.runSteps.append(event.description, event.stepId)
-                    is AgentEvent.PlanUpdated -> st.runSteps.append(event.plan.asStep())
-                    is AgentEvent.StepDetail -> st.runSteps.result(event.stepId, event.direct, event.uncertain)
+                    is AgentEvent.Acting -> {
+                        st.lastAction = event.description
+                        st.runSteps.append(event.description, event.stepId)
+                        saveCheckpoint(st, text)
+                    }
+                    is AgentEvent.PlanUpdated -> {
+                        st.plan = event.plan.checklist
+                        st.runSteps.append(event.plan.asStep())
+                        saveCheckpoint(st, text)
+                    }
+                    is AgentEvent.StepDetail -> {
+                        st.runSteps.result(event.stepId, event.direct, event.uncertain)
+                        saveCheckpoint(st, text)
+                    }
                     is AgentEvent.StepObserved -> st.runSteps.observed(event.stepId, event.observation)
                     // This text was also streamed as deltas; it is kept once, as a step.
                     is AgentEvent.Log -> st.runSteps.append(event.text)
-                    is AgentEvent.Card -> st.runCards += event.card
+                    is AgentEvent.Card -> {
+                        st.sawCard = true
+                        st.runCards += event.card
+                        saveCheckpoint(st, text)
+                    }
                     is AgentEvent.Remembered -> st.remembered += event.memory
                     is AgentEvent.Forgot -> st.forgotten += event.memory
                     is AgentEvent.DeviceTaskDone -> st.learned = event
@@ -604,6 +682,7 @@ class AgentRunner(
                         finishing = true
                         st.reply = event.message
                         st.failureCode = event.code
+                        if (event.code == CODE_SERVICE_LOST) st.outcome = RunOutcome.SERVICE_LOST
                     }
                     AgentEvent.Cancelled -> Unit
                 }
@@ -613,6 +692,7 @@ class AgentRunner(
         } catch (e: NoServiceException) {
             finishing = true
             st.reply = msg.noService
+            st.outcome = RunOutcome.SERVICE_LOST
         } catch (e: CancellationException) {
             st.cancelled = true
             finishing = true
@@ -682,6 +762,14 @@ class AgentRunner(
         @Volatile var stayInApp = false
         @Volatile var runJob: Job? = null
         @Volatile var watcher: Job? = null
+        // Progress of an interrupted run being continued (its own steps start empty in this run).
+        @Volatile var priorSteps: List<StepLog> = emptyList()
+        @Volatile var plan: String? = null
+        @Volatile var lastAction: String? = null
+        @Volatile var sawCard = false
+        @Volatile var startedAt = 0L
+        @Volatile var lastCheckpointAt = 0L
+        @Volatile var sink: CheckpointSink? = null
         // The running-task notification, and the conversation's title for it and the result's.
         @Volatile var progress: Job? = null
         @Volatile var runTitle: String? = null
@@ -696,8 +784,37 @@ class AgentRunner(
         @Volatile var tipsOn = false
     }
 
-    /** What a run leaves for [endRun]; kept out of run() itself, whose size already trips the verifier on device. */
-    private class EndOfRun(
+    /** Writes the run's current state off the run thread; the checkpoint is progress, not the reply. */
+    private fun saveCheckpoint(st: RunState, request: String) {
+        val checkpoint = checkpointOf(st, request, CheckpointStatus.RUNNING) ?: return
+        st.lastCheckpointAt = SystemClock.elapsedRealtime()
+        st.sink?.save(checkpoint)
+    }
+
+    private fun checkpointOf(st: RunState, request: String, status: CheckpointStatus): RunCheckpoint? {
+        val id = st.conversation ?: return null
+        return RunCheckpoint(
+            conversationId = id,
+            request = request,
+            // Prior steps of a resumed task stay in the checkpoint, so the next resume still knows them.
+            steps = (st.priorSteps + st.runSteps.snapshot()).takeLast(MAX_CHECKPOINT_STEPS),
+            plan = st.plan?.take(MAX_PLAN_CHARS),
+            lastAction = st.lastAction,
+            sawCard = st.sawCard,
+            draft = rawStream.take(MAX_DRAFT_CHARS),
+            status = status,
+            startedAt = st.startedAt,
+            updatedAt = System.currentTimeMillis(),
+        )
+    }
+
+    private fun RunOutcome.checkpointStatus(): CheckpointStatus = when (this) {
+        RunOutcome.FINISHED -> CheckpointStatus.DONE
+        RunOutcome.CANCELLED, RunOutcome.SERVICE_LOST -> CheckpointStatus.STOPPED
+        RunOutcome.FAILED -> CheckpointStatus.FAILED
+    }
+
+    /** What a run leaves for [endRun]; kept out of run() itself, whose size already trips the verifier on device. */    private class EndOfRun(
         val overlay: OverlaySession,
         val progress: Job?,
         val conversation: Long?,
@@ -964,6 +1081,10 @@ class AgentRunner(
         const val RESULT_LINGER_MS = 2000L
         const val TITLE_CHARS = 30
         const val TIPS_PER_APP = 3
+        const val CHECKPOINT_EVERY_MS = 2_000L
+        const val MAX_CHECKPOINT_STEPS = 100
+        const val MAX_PLAN_CHARS = 4_000
+        const val MAX_DRAFT_CHARS = 4_000
         val SERVICE_LOST: String get() = tr("Accessibility service was turned off", "접근성 서비스가 꺼졌어요")
         val NO_SERVICE: String get() = tr("Please turn on the accessibility service", "접근성 서비스를 켜주세요")
         val NOT_SIGNED_IN: String get() = tr("Sign in or add an API key in Settings", "설정에서 로그인하거나 API 키를 넣어 주세요")

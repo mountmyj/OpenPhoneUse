@@ -8,6 +8,10 @@
 -keep class com.phoneuse.** { *; }
 -keepattributes *Annotation*, Signature, InnerClasses, EnclosingMethod, RuntimeVisibleAnnotations, RuntimeVisibleParameterAnnotations
 
+# Shizuku: the provider and the AIDL stubs are reached through the manifest and binder transactions.
+-keep class rikka.shizuku.** { *; }
+-dontwarn rikka.shizuku.**
+
 # Map tiles.
 -keep class org.osmdroid.** { *; }
 -dontwarn org.osmdroid.**

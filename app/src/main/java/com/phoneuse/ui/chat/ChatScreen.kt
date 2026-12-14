@@ -57,6 +57,7 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.runtime.withFrameNanos
 import com.phoneuse.chat.MessageRole
+import com.phoneuse.chat.RunCheckpoint
 import kotlinx.coroutines.launch
 import java.time.ZonedDateTime
 import com.phoneuse.app.ChatCard
@@ -70,6 +71,7 @@ import com.phoneuse.today.TodayTile
 import com.phoneuse.ui.home.runNudgeAction
 import com.phoneuse.ui.theme.FastTag
 import com.phoneuse.ui.theme.IconBtn
+import com.phoneuse.ui.theme.PuButton
 import com.phoneuse.ui.theme.PuIcons
 import com.phoneuse.ui.theme.pu
 import com.phoneuse.ui.fold.FoldLayoutPolicy
@@ -129,6 +131,7 @@ fun ChatScreen(
     val card by vm.cardHere.collectAsState()
     val anyCard by vm.card.collectAsState()
     val pending by vm.pending.collectAsState()
+    val resumable by vm.resumable.collectAsState()
 
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -253,6 +256,13 @@ fun ChatScreen(
                 .padding(start = 12.dp, end = 12.dp, top = 8.dp, bottom = 12.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
+            resumable?.let { checkpoint ->
+                ResumeBanner(
+                    checkpoint,
+                    onResume = { vm.resume(checkpoint) },
+                    onDiscard = { vm.discardResume(checkpoint) },
+                )
+            }
             AnimatedVisibility(
                 visible = card != null,
                 enter = fadeIn() + slideInVertically { it / 3 },
@@ -421,3 +431,48 @@ private suspend fun revealNewestStart(state: LazyListState) {
 
 /** Notifications arriving within this of each other re-read the home tiles once. */
 private const val TILES_DEBOUNCE_MS = 2_000L
+
+/** Offers to continue a run that stopped mid-task (process death, stop, or a lost service). */
+@Composable
+private fun ResumeBanner(checkpoint: RunCheckpoint, onResume: () -> Unit, onDiscard: () -> Unit) {
+    val c = pu
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(16.dp))
+            .background(c.sunken)
+            .padding(14.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        Text(
+            tr(
+                "Task interrupted after ${checkpoint.stepCount} steps",
+                "${checkpoint.stepCount}단계에서 작업이 중단됐어요",
+            ),
+            fontSize = 14.sp,
+            fontWeight = FontWeight.SemiBold,
+            color = c.text,
+        )
+        Text(
+            tr(
+                "Continue from the current screen; finished steps are not repeated.",
+                "지금 화면에서 이어서 해요. 끝난 단계는 다시 하지 않아요.",
+            ),
+            fontSize = 12.5.sp,
+            lineHeight = 18.sp,
+            color = c.textSub,
+        )
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            PuButton(tr("Resume", "이어서 하기"), onResume, height = 40.dp, radius = 12.dp, fontSize = 14)
+            Text(
+                tr("Discard", "버리기"),
+                Modifier
+                    .clip(RoundedCornerShape(10.dp))
+                    .clickable(role = Role.Button, onClick = onDiscard)
+                    .padding(horizontal = 10.dp, vertical = 8.dp),
+                fontSize = 13.5.sp,
+                color = c.textSub,
+            )
+        }
+    }
+}

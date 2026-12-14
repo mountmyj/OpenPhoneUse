@@ -153,7 +153,7 @@ class Helper(private val model: ModelClient, private val executor: ToolExecutor)
         }
 
         const val DEFAULT_STEPS = 15
-        const val MAX_STEPS = 30
+        const val MAX_STEPS = 60
 
         const val ONE_CALL = "NOT RUN: only the first call of a response runs. Use batch for several steps; call it again if it is still needed on the screen above."
         const val LAST_STEP = "This is your last step: call report now with everything you collected so far (ok=false if the task is not finished, saying where you stopped)."

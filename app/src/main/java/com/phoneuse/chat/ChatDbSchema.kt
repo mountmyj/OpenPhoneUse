@@ -6,7 +6,7 @@ package com.phoneuse.chat
  * [create] (as v3 does), so a new and an upgraded database end up with the same schema.
  */
 object ChatDbSchema {
-    const val VERSION = 9
+    const val VERSION = 10
 
     /** Version 2 as created: conversations and messages, with cards_json. */
     private val v2: List<String> = listOf(
@@ -106,15 +106,26 @@ object ChatDbSchema {
             "fails INTEGER NOT NULL DEFAULT 0, created_at INTEGER NOT NULL)",
     )
 
-    /** On upgrade only: notifications from the last 48 hours wait for analysis, older ones are skipped. */
-    private val v8Seed: List<String> = listOf(
+    /**
+     * v10: where an interrupted run stopped (RunCheckpoint). One row per conversation, replaced by the next run;
+     * the row is deleted when a run finishes and pruned after seven days.
+     */
+    private val v10: List<String> = listOf(
+        "CREATE TABLE run_checkpoints (conversation_id INTEGER PRIMARY KEY, request TEXT NOT NULL, " +
+            "steps_json TEXT NOT NULL, plan TEXT, last_action TEXT, saw_card INTEGER NOT NULL DEFAULT 0, " +
+            "draft_text TEXT NOT NULL DEFAULT '', status TEXT NOT NULL, started_at INTEGER NOT NULL, " +
+            "updated_at INTEGER NOT NULL)",
+        "CREATE INDEX idx_run_checkpoints_status ON run_checkpoints(status, updated_at)",
+    )
+
+    /** On upgrade only: notifications from the last 48 hours wait for analysis, older ones are skipped. */    private val v8Seed: List<String> = listOf(
         "INSERT INTO notification_facts (key, posted_at, status, ready_at) SELECT key, posted_at, " +
             "CASE WHEN posted_at >= CAST(strftime('%s','now') AS INTEGER) * 1000 - 172800000 THEN 'pending' ELSE 'skipped' END, 0 " +
             "FROM notifications",
     )
 
     /** The current schema, for a fresh install: the same statements an upgrade runs, so both end up equal. */
-    val create: List<String> = v2 + v3 + v4 + v5 + v6 + v7 + v8 + v9
+    val create: List<String> = v2 + v3 + v4 + v5 + v6 + v7 + v8 + v9 + v10
 
     /**
      * After deleting everything (Settings "모든 데이터 지우기"): merges the full-text segments so deleted text
@@ -137,6 +148,7 @@ object ChatDbSchema {
         7 to v7,
         8 to v8 + v8Seed,
         9 to v9,
+        10 to v10,
     )
 
     /** The statements that take a database from [from] to [to], in order. */

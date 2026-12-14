@@ -44,8 +44,7 @@ internal class RunSteps(private val publish: (List<StepLog>) -> Unit) {
 
     /** A cancelled run or a lost service can end between announcing an action and receiving its result. */
     @Synchronized
-    fun finish(): List<StepLog> {
-        finished = true
+    fun finish(): List<StepLog> {        finished = true
         for (action in actions.values) {
             if (action.direct == null) {
                 rows[action.row] = rows[action.row].copy(detail = tr(
@@ -57,4 +56,8 @@ internal class RunSteps(private val publish: (List<StepLog>) -> Unit) {
         actions.clear()
         return rows.toList().also(publish)
     }
+
+    /** The rows as they are now, for a checkpoint written while the run is going. */
+    @Synchronized
+    fun snapshot(): List<StepLog> = rows.toList()
 }

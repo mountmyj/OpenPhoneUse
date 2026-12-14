@@ -2,6 +2,7 @@ package com.phoneuse.chat
 
 import com.phoneuse.cards.CardSpec
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
@@ -45,6 +46,25 @@ interface ChatRepository {
 
     /** Records [thirdPartySeen] for the conversation; it is never cleared. */
     suspend fun markThirdPartySeen(conversationId: Long)
+
+    /**
+     * The interrupted run of this conversation, if any. Fakes that do not store checkpoints keep the default
+     * (never resumable), so only the SQLite store and its tests need the real implementation.
+     */
+    fun checkpoint(conversationId: Long): Flow<RunCheckpoint?> = flowOf(null)
+
+    suspend fun saveCheckpoint(checkpoint: RunCheckpoint) {}
+
+    suspend fun deleteCheckpoint(conversationId: Long) {}
+
+    /** The newest checkpoint that can be resumed, saved at or after [notBefore]. */
+    suspend fun latestResumable(notBefore: Long): RunCheckpoint? = null
+
+    /** Conversations with a checkpoint that can be resumed; the startup interruption note skips them. */
+    suspend fun resumableIds(notBefore: Long): Set<Long> = emptySet()
+
+    /** Removes checkpoints saved before [before], and any marked done. */
+    suspend fun pruneCheckpoints(before: Long) {}
 
     companion object {
         const val NO_MESSAGE = -1L

@@ -59,6 +59,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.unit.dp
 import com.phoneuse.app.AppGraph
+import com.phoneuse.chat.RunCheckpoint
 import com.phoneuse.app.ModelProviders
 import com.phoneuse.app.ReasoningEffort
 import com.phoneuse.app.SettingsStore
@@ -345,6 +346,13 @@ private fun AppRoot(
     LaunchedEffect(vm) {
         val restore = savedCurrent
         if (restore != null) vm.select(restore) else if (savedFollowing) vm.resumeFollowing(savedStale, savedMoveDraft)
+        // A cold start after an interrupted task opens that conversation, where the resume banner waits.
+        if (restore == null && !savedFollowing) {
+            val checkpoint = runCatching {
+                AppGraph.chats.latestResumable(System.currentTimeMillis() - RunCheckpoint.KEEP_MS)
+            }.getOrNull()
+            if (checkpoint != null) vm.select(checkpoint.conversationId)
+        }
         launch {
             vm.followingNew.collect {
                 savedFollowing = it
@@ -435,6 +443,11 @@ private fun AppRoot(
             presets = ModelProviders.presets(mode), defaultModel = ModelProviders.defaultModel(mode),
             fastSupported = ModelProviders.supportsFast(mode),
             autoSupported = mode != com.phoneuse.app.AuthMode.COMPATIBLE,
+            fallback = if (mode == com.phoneuse.app.AuthMode.COMPATIBLE) {
+                com.phoneuse.app.CompatibleModels.presets(settings.compatibleBaseUrl.first())
+            } else {
+                emptyList()
+            },
         )
         value = base
         // The plan sign-in lists the account's own models.
@@ -464,7 +477,16 @@ private fun AppRoot(
         } catch (e: kotlinx.coroutines.CancellationException) {
             throw e
         } catch (e: Exception) {
-            shown.copy(listError = tr("Couldn't load the model list: ", "모델 목록을 불러오지 못했어요: ") + (e.message ?: e.javaClass.simpleName).take(120))
+            val hint = if (e is com.phoneuse.model.ModelException && (e.status == 401 || e.status == 403)) {
+                tr(
+                    " The saved model can still be used; enter its ID manually if it is not listed.",
+                    " 저장한 모델은 계속 쓸 수 있어요. 목록에 없으면 모델 ID를 직접 입력하세요.",
+                    " 已保存的模型仍可使用；如果列表中没有，请手动输入模型 ID。",
+                )
+            } else {
+                ""
+            }
+            shown.copy(listError = tr("Couldn't load the model list: ", "모델 목록을 불러오지 못했어요: ", "无法加载模型列表：") + (e.message ?: e.javaClass.simpleName).take(120) + hint)
         }
     }
     val webSearch by settings.webSearch.collectAsState(true)

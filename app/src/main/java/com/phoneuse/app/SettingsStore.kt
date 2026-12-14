@@ -170,6 +170,14 @@ class SettingsStore internal constructor(
     val assistAction: Flow<AssistAction> = store.data.map { prefs -> enumOf(prefs[ASSIST_ACTION], DEFAULT_ASSIST_ACTION) }
     val controlSpeed: Flow<ControlSpeed> = store.data.map { prefs -> enumOf(prefs[CONTROL_SPEED], ControlSpeed.NORMAL) }
 
+    /** "휴대폰 HTTP 프록시 사용": use the phone's proxy/relay for API calls (on by default); off = direct. */
+    val useSystemProxy: Flow<Boolean> = store.data.map { it[USE_SYSTEM_PROXY] ?: true }
+
+    /** "작업 단계 한도": how many model calls one task may make before it asks to continue; 0 = no limit. */
+    val stepLimit: Flow<Int> = store.data.map { prefs ->
+        prefs[STEP_LIMIT]?.takeIf { it == 0 || it in STEP_LIMIT_OPTIONS } ?: DEFAULT_STEP_LIMIT
+    }
+
     /** Settings "오늘 요약 받기": minute of the day for the daily digest notification; -1 = off. */
     val summaryMinute: Flow<Int> = store.data.map { prefs -> prefs[SUMMARY_MINUTE]?.takeIf { it in -1 until DAY_MINUTES } ?: DEFAULT_SUMMARY_MINUTE }
 
@@ -374,6 +382,15 @@ class SettingsStore internal constructor(
         store.edit { it[CONTROL_SPEED] = v.name }
     }
 
+    suspend fun setUseSystemProxy(v: Boolean) {
+        store.edit { it[USE_SYSTEM_PROXY] = v }
+    }
+
+    suspend fun setStepLimit(v: Int) {
+        require(v == 0 || v in STEP_LIMIT_OPTIONS)
+        store.edit { it[STEP_LIMIT] = v }
+    }
+
     suspend fun setSummaryMinute(v: Int) {
         store.edit { it[SUMMARY_MINUTE] = v.coerceIn(-1, DAY_MINUTES - 1) }
     }
@@ -474,6 +491,10 @@ class SettingsStore internal constructor(
         /** "받아쓰기 대기 시간" choices in seconds. */
         const val DEFAULT_DICTATION_WAIT_SECONDS = 6
         val DICTATION_WAIT_OPTIONS = listOf(3, DEFAULT_DICTATION_WAIT_SECONDS, 10)
+
+        /** "작업 단계 한도" choices; 0 = no limit (the run still asks at a 2,000-step safety ceiling). */
+        const val DEFAULT_STEP_LIMIT = 400
+        val STEP_LIMIT_OPTIONS = listOf(150, DEFAULT_STEP_LIMIT, 800)
         // 20:00, an hour before the DELIVERY nudge's 21:00 spending total, so the two never arrive together.
         const val DEFAULT_SUMMARY_MINUTE = 20 * 60
         const val DAY_MINUTES = 24 * 60
@@ -485,6 +506,8 @@ class SettingsStore internal constructor(
         private val UNDERSTAND_NOTICE = booleanPreferencesKey("understand_notice_shown")
         private val ASSIST_ACTION = stringPreferencesKey("assist_action")
         private val CONTROL_SPEED = stringPreferencesKey("control_speed")
+        private val USE_SYSTEM_PROXY = booleanPreferencesKey("use_system_proxy")
+        private val STEP_LIMIT = intPreferencesKey("step_limit")
         private val SUMMARY_MINUTE = intPreferencesKey("summary_minute")
         private val QUIET_ON = booleanPreferencesKey("quiet_on")
         private val QUIET_START = intPreferencesKey("quiet_start")

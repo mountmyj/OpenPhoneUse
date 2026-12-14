@@ -74,6 +74,8 @@ val REASONING_EFFORT_LABEL get() = tr("Reasoning effort", "추론 강도")
 data class ModelChoices(
     val presets: List<String> = MODEL_PRESETS,
     val listed: List<String> = emptyList(),
+    /** Suggestions for a compatible server that does not list its models (Qwen, DeepSeek, ...). */
+    val fallback: List<String> = emptyList(),
     val defaultModel: String = SettingsStore.DEFAULT_MODEL,
     val fastSupported: Boolean = true,
     val listError: String? = null,
@@ -126,7 +128,7 @@ fun ModelSettingsContent(
 ) {
     val c = pu
     val context = LocalContext.current
-    val known = (choices.presets + choices.listed).distinct()
+    val known = (choices.presets + choices.fallback + choices.listed).distinct()
     var custom by remember { mutableStateOf(false) }
     var customText by remember { mutableStateOf(if (model in known) "" else model) }
     Column(modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -247,7 +249,7 @@ fun ModelSettingsContent(
                 ) {
                     if (customText.isEmpty()) {
                         val example = choices.defaultModel.ifBlank { null }
-                        Text(if (example != null) tr("Model ID (e.g. $example)", "모델 ID (예: $example)") else tr("Model ID", "모델 ID"), fontSize = 14.sp, color = c.textSub)
+                        Text(if (example != null) tr("Model ID (e.g. $example)", "모델 ID (예: $example)", "模型 ID（例如：$example）") else tr("Model ID", "모델 ID"), fontSize = 14.sp, color = c.textSub)
                     }
                     BasicTextField(
                         customText,
@@ -265,6 +267,19 @@ fun ModelSettingsContent(
         }
 
         choices.listError?.let { Text(it, Modifier.padding(horizontal = 14.dp), fontSize = 12.5.sp, color = c.textSub) }
+        if (choices.listed.isEmpty() && choices.fallback.isNotEmpty()) {
+            Text(
+                tr(
+                    "Pick a model below, or enter its ID by hand.",
+                    "아래에서 모델을 고르거나 모델 ID를 직접 입력하세요.",
+                    "请从下面选择模型，或手动输入模型 ID。",
+                ),
+                Modifier.padding(horizontal = 14.dp),
+                fontSize = 12.5.sp,
+                lineHeight = 18.sp,
+                color = c.textSub,
+            )
+        }
 
         Box(Modifier.padding(horizontal = 4.dp, vertical = 10.dp).fillMaxWidth().height(1.dp).background(c.lineSoft))
 

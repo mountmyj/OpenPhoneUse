@@ -95,9 +95,10 @@ class AgentLoopTest {
         dev: FakeDeviceController = FakeDeviceController(listOf(snap)),
         helper: ModelClient? = null,
         gate: FakeUserGate = FakeUserGate(),
+        onLimit: (suspend (Int) -> Boolean)? = null,
     ): Rig {
         val steering = SteeringQueue()
-        return Rig(dev, steering, AgentLoop(model, ToolExecutor(dev, gate), steering, maxSteps, helperModel = helper))
+        return Rig(dev, steering, AgentLoop(model, ToolExecutor(dev, gate), steering, maxSteps, onLimitReached = onLimit, helperModel = helper))
     }
 
     @Test fun modelCallRestartsWhenScreenChangesWhileItThinks() = runTest {
@@ -510,14 +511,24 @@ class AgentLoopTest {
         val model = FakeModelClient(listOf(tap()))
         dev.throwOnTap = ServiceUnavailableException()
         val events = rig(model, dev = dev).loop.run(emptyList(), "t", observeFirst = true).toList()
-        assertEquals(AgentEvent.Failed("접근성 서비스가 꺼졌어요"), events.last())
+        assertEquals(AgentEvent.Failed("접근성 서비스가 꺼졌어요", CODE_SERVICE_LOST), events.last())
     }
 
     @Test fun stepLimit() = runTest {
         val model = FakeModelClient(List(10) { tap() })
         val events = rig(model, maxSteps = 3).loop.run(emptyList(), "t", observeFirst = true).toList()
         assertEquals(3, model.calls)
-        assertEquals(AgentEvent.Failed("단계 한도 초과"), events.last())
+        assertEquals(AgentEvent.Failed("3단계에서 멈췄어요"), events.last())
+    }
+
+    @Test fun stepLimitContinuesWhenTheUserSaysYes() = runTest {
+        val model = FakeModelClient(listOf(tap(), tap(), finish()))
+        var asked = 0
+        val events = rig(model, maxSteps = 2, onLimit = { asked++; true })
+            .loop.run(emptyList(), "t", observeFirst = true).toList()
+        assertEquals(1, asked)
+        assertEquals(3, model.calls)
+        assertEquals(AgentEvent.Finished("완료"), events.last())
     }
 
     @Test fun observeFirstReportsDeviceUseBeforeObserving() = runTest {

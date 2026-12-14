@@ -46,6 +46,9 @@ interface ChatRunner {
     fun steer(text: String): Boolean
     fun stop()
 
+    /** Continues an interrupted run; false when a run is already going or it cannot start. */
+    fun resume(checkpoint: com.phoneuse.chat.RunCheckpoint): Boolean = false
+
     /** Stops the run and returns once it has fully ended (its last writes done). */
     suspend fun stopAndWait() = stop()
     fun answer(cardId: Long, text: String): Boolean
@@ -71,6 +74,7 @@ fun AgentRunner.asChatRunner(): ChatRunner {
             (if (fromCard) Source.CARD else Source.APP).let { source -> runner.send(conversationId, text, source, source.allowed(attachments)) }
         override fun steer(text: String) = runner.steer(text)
         override fun stop() = runner.stop()
+        override fun resume(checkpoint: com.phoneuse.chat.RunCheckpoint) = runner.resume(checkpoint)
         override suspend fun stopAndWait() = runner.stopAndWait()
         override fun answer(cardId: Long, text: String) = runner.chatGate.answer(cardId, text)
     }
@@ -108,6 +112,13 @@ class ChatViewModel(
     val liveSteps: StateFlow<List<StepLog>> get() = runner.liveSteps
     val liveSearches: StateFlow<Int> get() = runner.liveSearches
     val card: StateFlow<ChatCard?> get() = runner.card
+
+    /** An interrupted run of the shown conversation, while nothing is running. */
+    val resumable: StateFlow<com.phoneuse.chat.RunCheckpoint?> = combine(
+        _current.flatMapLatest { id -> if (id == null) flowOf(null) else repo.checkpoint(id) },
+        runner.running,
+    ) { checkpoint, running -> checkpoint?.takeIf { !running && it.status.resumable } }
+        .stateIn(scope, SharingStarted.Eagerly, null)
 
     /**
      * True while a run of the shown conversation has not stored its reply yet, i.e. the in-progress
@@ -352,6 +363,15 @@ class ChatViewModel(
     }
 
     fun answer(cardId: Long, text: String) = runner.answer(cardId, text)
+
+    /** Continues the interrupted run of the shown conversation. */
+    fun resume(checkpoint: com.phoneuse.chat.RunCheckpoint): Boolean =
+        if (runner.running.value) false else runner.resume(checkpoint)
+
+    /** Drops the checkpoint, so the task starts over if asked again. */
+    fun discardResume(checkpoint: com.phoneuse.chat.RunCheckpoint) {
+        scope.launch { repo.deleteCheckpoint(checkpoint.conversationId) }
+    }
 
     fun stop() = runner.stop()
 

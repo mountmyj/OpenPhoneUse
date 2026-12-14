@@ -3,6 +3,7 @@ package com.phoneuse.app
 import android.content.Context
 import com.phoneuse.chat.ChatRepository
 import com.phoneuse.chat.Retention
+import com.phoneuse.chat.RunCheckpoint
 import com.phoneuse.service.SettleSpeed
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
@@ -102,7 +103,13 @@ object AppGraph {
         scope.launch {
             settings.controlSpeed.catch { emit(ControlSpeed.NORMAL) }.collect { SettleSpeed.scale = it.waitScale }
         }
-        http = OkHttpClient.Builder()
+        // The phone's HTTP proxy is on by default (a local relay is a common setup); Settings can turn it off.
+        scope.launch {
+            settings.useSystemProxy.catch { emit(true) }.collect { AppProxy.useSystem = it }
+        }
+        http = OkHttpClient.Builder()            // Follow the phone's HTTP proxy by default: a local relay is how many setups reach a model.
+            // Settings can turn it off for a direct connection.
+            .proxySelector(AppProxy)
             .connectTimeout(15, TimeUnit.SECONDS)
             .readTimeout(120, TimeUnit.SECONDS)
             .writeTimeout(30, TimeUnit.SECONDS)
@@ -134,16 +141,20 @@ object AppGraph {
             log = { android.util.Log.w("Connectors", it) },
         )
         runner = AgentRunner(app, settings, http, chats, uiVisible, usage, memories, memories, SqliteConversationSearch(app), connectors, routes = memories)
-        // A run the previous process died in left its question unanswered: say so in that conversation.
+        // A run the previous process died in left its question unanswered: say so in that conversation,
+        // unless it can be resumed instead (the chat offers that from its checkpoint).
         val startedAt = System.currentTimeMillis()
         scope.launch {
             try {
+                sqliteChats.pruneCheckpoints(startedAt - RunCheckpoint.KEEP_MS)
+                val resumable = sqliteChats.resumableIds(startedAt - RunCheckpoint.KEEP_MS)
                 ConversationStart.markInterrupted(
                     sqliteChats, startedAt,
                     com.phoneuse.i18n.tr(
                         "This request was interrupted (the app stopped) and may not have finished.",
                         "앱이 멈춰서 이 요청이 중간에 끊겼어요. 끝나지 않았을 수 있어요.",
                     ),
+                    skip = resumable,
                 )
             } catch (e: CancellationException) {
                 throw e

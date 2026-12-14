@@ -202,7 +202,7 @@ internal object ScreenToolSpecs {
                 props = mapOf(
                     "task" to prop("string", "Exactly what to do and what to collect, in one or two sentences."),
                     "done_when" to prop("string", "When to stop, e.g. 'the list ends' or '30 items collected'."),
-                    "max_steps" to prop("integer", "Helper model calls allowed (default 15, at most 30)."),
+                    "max_steps" to prop("integer", "Helper model calls allowed (default 15, at most 60)."),
                 ),
             ),
         ),

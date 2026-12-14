@@ -3,6 +3,9 @@ package com.phoneuse.ui.settings
 import com.phoneuse.understand.UnderstandScheduler
 import com.phoneuse.understand.UnderstandText
 import com.phoneuse.i18n.tr
+import com.phoneuse.i18n.AppLanguage
+import com.phoneuse.i18n.LanguagePrefs
+import com.phoneuse.i18n.Lang
 import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.net.Uri
@@ -43,7 +46,9 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.activity.compose.BackHandler
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.graphics.Color
 import com.phoneuse.app.ControlSpeed
 import com.phoneuse.app.FontSize
@@ -76,6 +81,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.phoneuse.BuildConfig
 import com.phoneuse.agent.AnswerLength
+import com.phoneuse.auth.GrantOutcome
+import com.phoneuse.auth.GrantStep
+import com.phoneuse.auth.ShizukuGrant
 import com.phoneuse.agent.Personalization
 import com.phoneuse.app.AuthMode
 import com.phoneuse.app.ReasoningEffort
@@ -104,6 +112,8 @@ import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import okhttp3.OkHttpClient
+import rikka.shizuku.Shizuku
+import android.content.pm.PackageManager
 
 /** Who the app talks to the model as. */
 data class AccountInfo(
@@ -191,9 +201,12 @@ fun SettingsScreen(
     val retention by settings.retentionDays.collectAsState(0)
     val confirmSend by settings.confirmSend.collectAsState(true)
     val riskJudge by settings.riskJudge.collectAsState(true)
+    val useSystemProxy by settings.useSystemProxy.collectAsState(true)
     val understand by settings.understandNotifications.collectAsState(true)
     val assistAction by settings.assistAction.collectAsState(SettingsStore.DEFAULT_ASSIST_ACTION)
     val speed by settings.controlSpeed.collectAsState(ControlSpeed.NORMAL)
+    val stepLimit by settings.stepLimit.collectAsState(SettingsStore.DEFAULT_STEP_LIMIT)
+    var language by remember { mutableStateOf(LanguagePrefs.get(context)) }
     val summaryMinute by settings.summaryMinute.collectAsState(SettingsStore.DEFAULT_SUMMARY_MINUTE)
     val quiet by settings.quietHours.collectAsState(QuietHours())
     val fontSize by settings.fontSize.collectAsState(FontSize.DEFAULT)
@@ -205,7 +218,13 @@ fun SettingsScreen(
 
     if (permissionsOpen) {
         BackHandler { permissionsOpen = false }
-        PermissionsPage(permissions, onBack = { permissionsOpen = false }, modifier = modifier)
+        PermissionsPage(
+            permissions,
+            resumeTick = resumeTick,
+            onBack = { permissionsOpen = false },
+            onGranted = { permissions = Permissions.check(context) },
+            modifier = modifier,
+        )
         return
     }
     if (licensesOpen) {
@@ -261,7 +280,7 @@ fun SettingsScreen(
             Group {
                 SubRow(
                     tr("Manage memory", "메모리 관리"),
-                    if (memory.enabled) tr("${memory.count} things remembered", "기억하고 있는 것 ${memory.count}개") else tr("Off · ${memory.count} things remembered", "꺼짐 · 기억하고 있는 것 ${memory.count}개"),
+                    if (memory.enabled) tr("${memory.count} things remembered", "기억하고 있는 것 ${memory.count}개", "已记住 ${memory.count} 件事") else tr("Off · ${memory.count} things remembered", "꺼짐 · 기억하고 있는 것 ${memory.count}개", "已关闭 · 已记住 ${memory.count} 件事"),
                     onClick = onOpenMemory,
                     first = true,
                 )
@@ -281,7 +300,7 @@ fun SettingsScreen(
                 val missing = permissions.count { !it.granted }
                 ValueRow(
                     tr("Phone permissions", "폰 권한"),
-                    if (missing == 0) tr("All allowed", "모두 허용") else tr("$missing needed", "${missing}개 필요"),
+                    if (missing == 0) tr("All allowed", "모두 허용") else tr("$missing needed", "${missing}개 필요", "还需要 $missing 项"),
                     onClick = { permissionsOpen = true },
                     sub = tr("Accessibility, files, notifications, location", "접근성, 파일, 알림, 위치"),
                     dot = if (missing == 0) c.success else c.accentText,
@@ -304,8 +323,14 @@ fun SettingsScreen(
                     tr("The AI judges from the screen whether a step pays, sends or deletes, and asks you then. Off: keyword checks only", "AI가 조작하면서 화면을 보고 결제·전송·삭제인지 직접 판단해 그때 확인을 받아요. 끄면 키워드 검사만 해요"),
                     riskJudge,
                 ) { v -> scope.launch { settings.setRiskJudge(v) } }
+                SwitchRow(
+                    tr("Use the phone's HTTP proxy", "휴대폰 HTTP 프록시 사용"),
+                    tr("For a proxy or relay app on this phone. Off: connect directly.", "이 폰의 프록시·중계 앱을 거쳐 연결해요. 끄면 직접 연결해요."),
+                    useSystemProxy,
+                ) { v -> scope.launch { settings.setUseSystemProxy(v) } }
                 ValueRow(tr("Press and hold side button", "측면 버튼 길게 누르기"), label(ASSIST_LABELS, assistAction), onClick = { choice = Choice.ASSIST })
                 ValueRow(tr("Control speed", "조작 속도"), label(SPEED_LABELS, speed), onClick = { choice = Choice.SPEED })
+                ValueRow(tr("Task step limit", "작업 단계 한도"), label(STEP_LIMIT_LABELS, stepLimit), onClick = { choice = Choice.STEP_LIMIT })
             }
 
             Section(tr("Notifications and routines", "알림과 루틴"))
@@ -318,7 +343,8 @@ fun SettingsScreen(
 
             Section(tr("Display and voice", "화면과 음성"))
             Group {
-                ValueRow(tr("Theme", "테마"), THEME_OPTIONS.first { it.first == theme }.second, onClick = { themeDialog = true }, first = true)
+                ValueRow(tr("Language", "언어"), label(LANGUAGE_LABELS, language), onClick = { choice = Choice.LANGUAGE }, first = true)
+                ValueRow(tr("Theme", "테마"), THEME_OPTIONS.first { it.first == theme }.second, onClick = { themeDialog = true })
                 ValueRow(tr("Text size", "글자 크기"), label(FONT_LABELS, fontSize), onClick = { choice = Choice.FONT })
                 ValueRow(tr("On the unfolded screen", "펼친 화면에서"), label(UNFOLDED_LABELS, unfolded), onClick = { choice = Choice.UNFOLDED })
                 ValueRow(tr("Speak by voice", "음성으로 말하기"), label(VOICE_LABELS, voice), onClick = { choice = Choice.VOICE })
@@ -340,7 +366,7 @@ fun SettingsScreen(
                             exporting = true
                             scope.launch {
                                 val message = try {
-                                    tr("Saved to Downloads · ${onExport()}", "다운로드 폴더에 저장했어요 · ${onExport()}")
+                                    tr("Saved to Downloads · ${onExport()}", "다운로드 폴더에 저장했어요 · ${onExport()}", "已保存到下载文件夹 · ${onExport()}")
                                 } catch (e: CancellationException) {
                                     throw e
                                 } catch (e: Exception) {
@@ -438,6 +464,18 @@ fun SettingsScreen(
                 tr("Control speed", "조작 속도"), SPEED_LABELS, speed, close,
                 note = tr("How long it waits for the screen to change. If it keeps mis-tapping on a slow phone or app, try ‘Slow’.", "화면이 바뀌기를 기다리는 시간이에요. 느린 폰이나 앱에서 자꾸 헛누르면 ‘천천히’로 바꿔 보세요."),
             ) { v -> scope.launch { settings.setControlSpeed(v) } }
+            Choice.STEP_LIMIT -> ChoiceDialog(
+                tr("Task step limit", "작업 단계 한도"), STEP_LIMIT_LABELS, stepLimit, close,
+                note = tr("How many steps one task may take before it asks whether to continue. ‘No limit’ still asks every 2,000 steps as a cost guard.", "한 작업이 몇 단계까지 진행한 뒤 계속할지 물어볼지 정해요. ‘제한 없음’도 비용 보호를 위해 2,000단계마다 물어봐요."),
+            ) { v -> scope.launch { settings.setStepLimit(v) } }
+            Choice.LANGUAGE -> ChoiceDialog(
+                tr("Language", "언어"), LANGUAGE_LABELS, language, close,
+            ) { v ->
+                LanguagePrefs.set(context, v)
+                Lang.setOverride(v)
+                language = v
+                (context as? android.app.Activity)?.recreate()
+            }
             Choice.SUMMARY -> ChoiceDialog(
                 tr("Daily summary", "오늘 요약 받기"), SUMMARY_OPTIONS.map { it to summaryLabel(it) }, summaryMinute, close,
                 note = tr("Counts the day's notifications as replies, money and parcels.", "하루 동안 온 알림을 답장 필요 · 돈 · 택배로 세어 알려줘요."),
@@ -464,10 +502,10 @@ fun SettingsScreen(
             onDismissRequest = { shorten = null },
             containerColor = c.surface,
             shape = RoundedCornerShape(22.dp),
-            title = { Text(tr("Delete $count chats?", "대화 ${count}개를 지울까요?"), fontSize = 18.sp, fontWeight = FontWeight.Bold, color = c.text) },
+            title = { Text(tr("Delete $count chats?", "대화 ${count}개를 지울까요?", "删除 $count 个聊天？"), fontSize = 18.sp, fontWeight = FontWeight.Bold, color = c.text) },
             text = {
                 Text(
-                    tr("Shortening the retention to ‘${label(RETENTION_LABELS, days)}’ deletes $count older chats right away. This can't be undone.", "보관 기간을 ‘${label(RETENTION_LABELS, days)}’로 줄이면 그보다 오래된 대화 ${count}개가 바로 지워져요. 되돌릴 수 없어요."),
+                    tr("Shortening the retention to ‘${label(RETENTION_LABELS, days)}’ deletes $count older chats right away. This can't be undone.", "보관 기간을 ‘${label(RETENTION_LABELS, days)}’로 줄이면 그보다 오래된 대화 ${count}개가 바로 지워져요. 되돌릴 수 없어요.", "将保留期限缩短为“${label(RETENTION_LABELS, days)}”会立即删除 $count 个更早的聊天。此操作无法撤销。"),
                     fontSize = 14.sp, lineHeight = 20.sp, color = c.textSub,
                 )
             },
@@ -1073,9 +1111,51 @@ private fun backgroundUseNote(): String =
 
 /** "폰 권한" (board Settings → 연결): each permission with what it is for and the way to grant it. */
 @Composable
-private fun PermissionsPage(permissions: List<PermissionStatus>, onBack: () -> Unit, modifier: Modifier) {
+private fun PermissionsPage(
+    permissions: List<PermissionStatus>,
+    resumeTick: Int,
+    onBack: () -> Unit,
+    onGranted: () -> Unit,
+    modifier: Modifier,
+) {
     val c = pu
     val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var rows by remember(permissions) { mutableStateOf(permissions) }
+    var shizukuAvailable by remember(resumeTick) { mutableStateOf(ShizukuGrant.available()) }
+    var shizukuAllowed by remember(resumeTick) { mutableStateOf(ShizukuGrant.permitted()) }
+    var granting by remember { mutableStateOf(false) }
+    var outcomes by remember { mutableStateOf<List<GrantOutcome>>(emptyList()) }
+
+    val grantAll: () -> Unit = {
+        if (!granting) {
+            granting = true
+            outcomes = emptyList()
+            scope.launch {
+                try {
+                    outcomes = ShizukuGrant.grantAll(context)
+                    rows = Permissions.check(context)
+                    onGranted()
+                } finally {
+                    granting = false
+                }
+            }
+        }
+    }
+    val latestGrant by rememberUpdatedState(grantAll)
+
+    DisposableEffect(Unit) {
+        val listener = Shizuku.OnRequestPermissionResultListener { requestCode, result ->
+            if (requestCode == ShizukuGrant.REQUEST_CODE) {
+                shizukuAvailable = ShizukuGrant.available()
+                shizukuAllowed = result == PackageManager.PERMISSION_GRANTED && ShizukuGrant.permitted()
+                if (shizukuAllowed) latestGrant()
+            }
+        }
+        Shizuku.addRequestPermissionResultListener(listener)
+        onDispose { Shizuku.removeRequestPermissionResultListener(listener) }
+    }
+
     Column(modifier.fillMaxSize().background(c.bg)) {
         Row(
             Modifier.fillMaxWidth().height(56.dp).padding(start = 6.dp, end = 6.dp, top = 8.dp),
@@ -1091,13 +1171,93 @@ private fun PermissionsPage(permissions: List<PermissionStatus>, onBack: () -> U
                 .verticalScroll(rememberScrollState())
                 .padding(start = 16.dp, end = 16.dp, top = 6.dp, bottom = 24.dp),
         ) {
+            ShizukuCard(
+                available = shizukuAvailable,
+                permitted = shizukuAllowed,
+                granting = granting,
+                outcomes = outcomes,
+                onOpen = { ShizukuGrant.openManager(context) },
+                onAllow = { ShizukuGrant.requestPermission() },
+                onGrant = { grantAll() },
+            )
             Group {
-                permissions.forEachIndexed { i, p ->
+                rows.forEachIndexed { i, p ->
                     PermissionRow(p, first = i == 0) { Permissions.open(context, p.key) }
                 }
             }
         }
     }
+}
+
+/** The Shizuku one-tap block: what it does, how to start it, and the outcome of each step. */
+@Composable
+private fun ShizukuCard(
+    available: Boolean,
+    permitted: Boolean,
+    granting: Boolean,
+    outcomes: List<GrantOutcome>,
+    onOpen: () -> Unit,
+    onAllow: () -> Unit,
+    onGrant: () -> Unit,
+) {
+    val c = pu
+    Column(
+        Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Text(tr("One-tap setup", "한 번에 설정"), fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = c.text)
+        Text(
+            tr(
+                "Grant accessibility, notification access, the battery exemption and the app's permissions together. Needs Shizuku.",
+                "접근성, 알림 읽기, 배터리 예외, 앱 권한을 한 번에 허용해요. Shizuku가 필요해요.",
+            ),
+            fontSize = 12.5.sp,
+            lineHeight = 18.sp,
+            color = c.textSub,
+        )
+        when {
+            !available -> {
+                Text(
+                    tr("Shizuku is not running. Start it, then come back.", "Shizuku가 실행 중이 아니에요. 시작한 뒤 다시 돌아와 주세요."),
+                    fontSize = 12.5.sp,
+                    lineHeight = 18.sp,
+                    color = c.text2,
+                )
+                PuButton(tr("Open Shizuku", "Shizuku 열기"), onOpen, height = 40.dp, radius = 12.dp, fontSize = 14)
+            }
+            !permitted ->
+                PuButton(tr("Allow Shizuku", "Shizuku 허용"), onAllow, height = 40.dp, radius = 12.dp, fontSize = 14)
+            else -> PuButton(
+                tr("Grant all", "모두 허용"), onGrant,
+                height = 40.dp, radius = 12.dp, fontSize = 14,
+                enabled = !granting, loading = granting,
+            )
+        }
+        outcomes.forEach { outcome ->
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(
+                    if (outcome.ok) PuIcons.Check else PuIcons.Alert,
+                    contentDescription = if (outcome.ok) tr("Allowed", "허용됨") else tr("Failed", "실패"),
+                    tint = if (outcome.ok) c.success else c.accentText,
+                    modifier = Modifier.size(16.dp),
+                )
+                Spacer(Modifier.width(8.dp))
+                Text(grantLabel(outcome.step), Modifier.weight(1f), fontSize = 13.sp, color = c.text2)
+                if (outcome.detail.isNotBlank()) {
+                    Spacer(Modifier.width(8.dp))
+                    Text(outcome.detail, fontSize = 11.5.sp, color = c.textSub, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+            }
+        }
+    }
+    RowDivider(false)
+}
+
+private fun grantLabel(step: GrantStep): String = when (step) {
+    GrantStep.ACCESSIBILITY -> tr("Accessibility service", "접근성 서비스")
+    GrantStep.NOTIFICATION_ACCESS -> tr("Notification access", "알림 읽기")
+    GrantStep.BATTERY -> tr("Battery optimization exemption", "배터리 최적화 예외")
+    GrantStep.RUNTIME -> tr("Location, microphone, calendar, photos, notifications", "위치·마이크·캘린더·사진·알림")
 }
 
 /** A choice list in a dialog: picking one saves it and closes; [note] explains the setting under the title. */
@@ -1205,7 +1365,7 @@ private fun PermissionRow(p: PermissionStatus, first: Boolean, onOpen: () -> Uni
             Column(Modifier.weight(1f)) {
                 Text(p.title, fontSize = 15.sp, color = c.text)
                 Text(
-                    if (p.granted) tr("Allowed · ${p.purpose}", "허용됨 · ${p.purpose}") else p.purpose,
+                    if (p.granted) tr("Allowed · ${p.purpose}", "허용됨 · ${p.purpose}", "已允许 · ${p.purpose}") else p.purpose,
                     fontSize = 12.5.sp,
                     lineHeight = 17.sp,
                     color = c.textSub,

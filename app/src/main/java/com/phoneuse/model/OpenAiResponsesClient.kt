@@ -267,7 +267,7 @@ class OpenAiResponsesClient(
             }
         } catch (e: IOException) {
             currentCoroutineContext().ensureActive() // a cancelled call surfaces as IOException
-            throw ModelException(null, "Network error: ${e.message}", afterOutput = listener.firstOutputNs != 0L, failure = ModelFailure.NETWORK)
+            throw ModelException(null, NetworkError.text(e), afterOutput = listener.firstOutputNs != 0L, failure = ModelFailure.NETWORK)
         }
     }
 
