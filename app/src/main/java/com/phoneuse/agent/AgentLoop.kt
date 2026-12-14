@@ -12,6 +12,7 @@ import com.phoneuse.model.Citation
 import com.phoneuse.model.InputItem
 import com.phoneuse.model.ModelClient
 import com.phoneuse.model.ModelException
+import com.phoneuse.model.ModelFailure
 import com.phoneuse.model.ModelTurn
 import com.phoneuse.model.WebSearchCall
 import com.phoneuse.screen.CompressedScreen
@@ -38,6 +39,13 @@ import java.util.concurrent.atomic.AtomicBoolean
 
 /** [AgentEvent.Failed.code] when the accessibility service went away: the run can be resumed. */
 internal const val CODE_SERVICE_LOST = "service_lost"
+
+/**
+ * Why a run failed, in the agent's own terms: the app turns it into a title, a detail list and the next action
+ * (see RunFailure), so the agent never depends on the UI. A tool that merely returns an error to the model is not
+ * a failure here; only what ends the run is.
+ */
+enum class FailureReason { SERVICE, AUTH, RATE_LIMIT, QUOTA, NETWORK, CONTEXT_OVERFLOW, STEP_LIMIT, UNKNOWN }
 
 sealed interface AgentEvent {
     data object Thinking : AgentEvent
@@ -98,8 +106,18 @@ sealed interface AgentEvent {
     data class Usage(val step: Int, val inputTokens: Int, val outputTokens: Int, val millis: Long, val cachedTokens: Int = 0) : AgentEvent
     /** [stayInApp]: the model's finish said the result is the other app on screen (see ReturnPolicy). */
     data class Finished(val summary: String, val stayInApp: Boolean = false) : AgentEvent
-    /** [code]: the model error's code, when a model call is what failed. */
-    data class Failed(val message: String, val code: String? = null) : AgentEvent
+    /**
+     * [code]: the model error's code, when a model call is what failed. [reason] says what went wrong,
+     * [httpStatus] and [exception] are the technical detail the chat's error card shows; none of them is ever
+     * logged with the message or screen text.
+     */
+    data class Failed(
+        val message: String,
+        val code: String? = null,
+        val reason: FailureReason? = null,
+        val httpStatus: Int? = null,
+        val exception: String? = null,
+    ) : AgentEvent
     data object Cancelled : AgentEvent
 }
 
@@ -208,17 +226,32 @@ class AgentLoop(
         } catch (e: CancellationException) {
             throw e
         } catch (e: ServiceUnavailableException) {
-            AgentEvent.Failed(tr("Accessibility service was turned off", "접근성 서비스가 꺼졌어요"), CODE_SERVICE_LOST)        } catch (e: Fail) {
-            AgentEvent.Failed(e.message, e.code)
+            AgentEvent.Failed(
+                tr("Accessibility service was turned off", "접근성 서비스가 꺼졌어요", "无障碍服务已断开"),
+                CODE_SERVICE_LOST,
+                FailureReason.SERVICE,
+            )
+        } catch (e: Fail) {
+            AgentEvent.Failed(e.message, e.code, e.reason, e.httpStatus, e.exception)
         } catch (e: Exception) {
-            AgentEvent.Failed(tr("Error: ${e.message}", "오류: ${e.message}"))
+            AgentEvent.Failed(
+                tr("Error: ${e.message}", "오류: ${e.message}", "错误：${e.message}"),
+                reason = FailureReason.UNKNOWN,
+                exception = e.javaClass.simpleName,
+            )
         } finally {
             steering.close()
         }
         emit(failure)
     }
 
-    private class Fail(override val message: String, val code: String? = null) : Exception(message)
+    private class Fail(
+        override val message: String,
+        val code: String? = null,
+        val reason: FailureReason? = null,
+        val httpStatus: Int? = null,
+        val exception: String? = null,
+    ) : Exception(message)
 
     private suspend fun FlowCollector<AgentEvent>.loop(
         history: List<InputItem>,
@@ -339,7 +372,7 @@ class AgentLoop(
             addSteering(input)
             if (step >= budget) {
                 val more = onLimitReached?.invoke(step) == true
-                if (!more) throw Fail(tr("Stopped after $step steps", "${step}단계에서 멈췄어요"))
+                if (!more) throw Fail(tr("Stopped after $step steps", "${step}단계에서 멈췄어요", "已完成 $step 步后停止"), reason = FailureReason.STEP_LIMIT)
                 budget = step + if (maxSteps > 0) maxSteps else HARD_MAX_STEPS
             }
             step++
@@ -356,7 +389,13 @@ class AgentLoop(
                     streamTurn(request, watch.takeIf { restarts < Speculation.MAX_RESTARTS })
                 } catch (e: Overflow) {
                     // Too long for the model after all: cut down to the last couple of steps and try once more.
-                    if (overflowRetried || !compact(MIN_KEEP_STEPS)) throw Fail(ModelRetry.message(e.error))
+                    if (overflowRetried || !compact(MIN_KEEP_STEPS)) throw Fail(
+                        ModelRetry.message(e.error),
+                        e.error.code,
+                        FailureReason.CONTEXT_OVERFLOW,
+                        e.error.status,
+                        e.error.javaClass.simpleName,
+                    )
                     overflowRetried = true
                     continue
                 }
@@ -713,10 +752,22 @@ class AgentLoop(
         ModelRetry.call(onRetry, random) { model.next(instructions, input, tools, onTextDelta, onSearch) }
     } catch (e: ModelException) {
         val status = e.status
+        val exception = e.javaClass.simpleName
         when {
-            status == 401 || status == 403 -> throw Fail(e.message ?: tr("Authentication failed", "인증에 실패했어요"))
+            status == 401 || status == 403 -> throw Fail(
+                e.message ?: tr("Authentication failed", "인증에 실패했어요", "认证失败"),
+                e.code,
+                FailureReason.AUTH,
+                status,
+                exception,
+            )
             ModelRetry.contextOverflow(e) -> throw Overflow(e)
-            else -> throw Fail(ModelRetry.message(e), e.code)
+            e.code == ModelException.PLAN_USAGE_LIMIT || ModelRetry.usageLimit(e) ->
+                throw Fail(ModelRetry.message(e), e.code, FailureReason.QUOTA, status, exception)
+            status == 429 -> throw Fail(ModelRetry.message(e), e.code, FailureReason.RATE_LIMIT, status, exception)
+            e.failure == ModelFailure.NETWORK || status == null ->
+                throw Fail(ModelRetry.message(e), e.code, FailureReason.NETWORK, status, exception)
+            else -> throw Fail(ModelRetry.message(e), e.code, FailureReason.UNKNOWN, status, exception)
         }
     }
 

@@ -27,6 +27,8 @@ adb install -r app\build\outputs\apk\debug\app-debug.apk
 
 测试注意：Gradle 的 test filter 不算 task input，跑过 `--tests` 后全量测试可能显示 UP-TO-DATE；要全量请加 `--rerun-tasks`。
 
+每个大项的收尾关卡：全量单测（`--rerun-tasks`）和 `assembleRelease` 都通过，才进入下一项。
+
 ---
 
 ## 2. 已完成的内容
@@ -72,11 +74,12 @@ adb install -r app\build\outputs\apk\debug\app-debug.apk
 - Qwen：
   - Settings 的 OpenAI-compatible 预设新增 **Qwen (China)**：`https://dashscope.aliyuncs.com/compatible-mode/v1/`
   - 兼容服务器不返回模型列表时给建议：`CompatibleModels.kt`（Qwen/DeepSeek/Moonshot/SiliconFlow）。
-  - 当前真机配置：
-    - Base URL：`https://dashscope.aliyuncs.com/compatible-mode/v1/`
-    - Model：`qwen-plus`
+  - 当前真机配置（2026-12-14 第 4 项验证时观察到；第 4 项没有改动任何配置）：
+    - 模式：Other（OpenAI-compatible）
+    - Base URL：`https://dashscope.aliyuncs.com/compatible-mode/v1/`（诊断页只显示 host）
+    - Model：`deepseek-v4.1-flash-1017`（已不是 `qwen-plus`，以真机为准）
     - API key：已加密保存（**不要写进任何文档/提交**）
-  - 已验证：China 端点 `/models` 200；`qwen-plus` 聊天返回 “Hello!”。
+  - 已验证：China 端点 `/models` 200；聊天正常返回。
   - International 端点对该 key 返回 401，不要切回 `dashscope-intl`。
 - 中文：
   - 设置、模型选择、权限页已中文；其他页面未翻译时回落英文。
@@ -87,55 +90,59 @@ adb install -r app\build\outputs\apk\debug\app-debug.apk
 - 错误提示：
   - 代理不可达时提示具体代理地址；模型列表 401/403 时提示“已保存模型仍可用，可手动输入 ID”。
 
-### 2.5 验证状态
+### 2.5 详细错误信息与诊断（第 4 项）
 
-- 全量单测：通过（`testDebugUnitTest --rerun-tasks`）。
-- Debug 构建/安装：通过。
-- Release 构建（R8）：通过。
+- 错误卡（聊天输入框上方）：
+  - 一句原因 + 可展开详情（错误码、服务商 host、模型、HTTP 状态、已完成步骤、异常类名）+ 主操作（去开无障碍 / 去设置 / 重试）+ 复制诊断 + 关闭。
+  - 只保留在本次进程内；失败文字仍保存为回复，重启后只失去详情和按钮。
+- 无障碍误报修复：
+  - `OverlaySession.engage()` 返回 `EngageResult { ENGAGED, SERVICE_OFF, OVERLAY_REFUSED }`；只有 SERVICE_OFF 才提示开无障碍。
+  - 服务恢复在线后，卡片标题改为“无障碍服务已连接，可以重试”，按钮从“去开无障碍”变成“重试”。
+  - 任务中途掉线（有断点）只显示 Resume 横幅，不再叠加错误卡。
+- 重试：
+  - 有步骤的失败 → 复用断点续跑。
+  - 纯聊天失败 → 重发最后一条用户消息，不重复插入气泡（`storeMessage=false`）。
+- 诊断：
+  - 设置 → 关于 → **诊断信息**；复制内容含版本、机型、语言、权限、auth 模式、服务商 host、模型、最近 500 条事件。
+  - 不含屏幕文字、聊天内容、API key；`Diagnostics.redact()` 再兜底。
+  - 日志落在 `filesDir/diagnostics.log`（约 200KB 上限），崩溃经 `Thread.setDefaultUncaughtExceptionHandler` 记录。
+- 新增文件：`app/RunFailure.kt`、`app/Diagnostics.kt`、`ui/chat/FailureCard.kt`、`ui/settings/DiagnosticsPage.kt`。
+- 测试：`RunFailureTest.kt`、`DiagnosticsTest.kt`；`AgentLoopTest` 增加 AUTH/QUOTA/NETWORK/SERVICE/STEP_LIMIT 断言。
+- 已验证（真机）：
+  - 断网 → NETWORK 卡，详情显示 host/model/exception；恢复后重试成功且用户气泡只有一条。
+  - 关闭无障碍 → SERVICE_MISSING 卡 + 去开无障碍；开启后标题和按钮自动切换为“可以重试”。
+  - 任务中途关闭无障碍 → 只显示 Resume 横幅（3 steps），诊断记录 `failure=SERVICE_LOST`。
+  - 诊断页内容无 key/消息/屏幕文字。
+- **未真机复现**：`OVERLAY_FAILED`（服务在线但系统拒绝浮窗）只能靠映射单测和代码审查覆盖。
+
+### 2.6 验证状态
+
+- 第 4 项收尾：全量单测（`testDebugUnitTest --rerun-tasks`）通过；`assembleRelease`（R8）通过。
+- Debug 构建/安装：通过（0.0.11）。
 - 真机：vivo V1916A，Android 11（SDK 30），USB `a0d33cc1`。
 
 ---
 
 ## 3. 真机当前状态
 
-- 安装的是**最新 debug 包**（版本 0.0.10），覆盖原版安装，数据保留。
+- 安装的是**最新 debug 包**（版本 0.0.11），覆盖原版安装，数据保留。
 - 无障碍服务：已启用并绑定（`com.phoneuse/com.phoneuse.service.PhoneUseAccessibilityService`）。
 - 通知读取：已启用。
 - Shizuku：`moe.shizuku.privileged.api` 13.6.0，服务端已启动。
 - 手机全局代理：`127.0.0.1:8888`（系统里仍设置着，代理 App 可能没开）；OpenPhoneUse 当前设置为**不使用**该代理。
-- 测试数据：会话列表里有 “hi”“Say hello in one word” 等测试会话；`run_checkpoints` 里可能残留旧 `FAILED` 行（7 天后清理）。可按需删除。
-- **安全**：用户的 Qwen API key 已在聊天里出现过，建议轮换；换 key 后：设置 → 其他 → Qwen (China) → 粘贴新 key → 保存。
+- 模型：OpenAI 兼容 · `dashscope.aliyuncs.com` · `deepseek-v4.1-flash-1017`（第 4 项未改动）。
+- 测试数据：会话列表里有 “hi”“Say hello in one word”“hello”“net”“open settings” 等测试会话；`run_checkpoints` 里可能残留旧 `FAILED` 行（7 天后清理）。可按需删除。
+- **安全**：用户的模型 API key 已在聊天里出现过，建议轮换；换 key 后：设置 → 其他 → 粘贴新 key → 保存。
 
 ---
 
 ## 4. 剩余任务
 
-按原计划，剩余第 4、5、6 项；第 3 项只差完整端到端验收。
+第 1–4 项已完成；剩余第 5、6、7 项；第 3 项只差完整端到端验收。
 
-### 第 4 项：详细错误信息（下一步建议先做）
+### 第 4 项：详细错误信息（已完成）
 
-已确认决策：
-
-- 错误卡 + 可展开详情 + 操作按钮（去开无障碍 / 去设置 / 重试 / 复制诊断）。
-- 诊断信息不含屏幕文字、消息内容、API key/token。
-- 优先修复“无障碍/overlay 误报”：服务在线时不能提示“请开启无障碍”。
-
-计划改动：
-
-1. 新增 `app/RunFailure.kt`：错误码
-   `SERVICE_MISSING / SERVICE_LOST / OVERLAY_FAILED / NOT_SIGNED_IN / AUTH / RATE_LIMIT / QUOTA / NETWORK / CONTEXT_OVERFLOW / STEP_LIMIT / SCREENSHOT_FAILED / TOOL_FAILED / PERMISSION / UNKNOWN`。
-2. `AgentRunner.engage()` 返回带原因的结果（Ok / ServiceOff / OverlayFailed / NoConversation），只有 ServiceOff 才映射“请开启无障碍”。
-3. `AgentLoop`/`AgentRunner` 的 catch 统一映射 `Failure(code, userText, detail)`；模型错误细分 401/403、429、额度、5xx、超时。
-4. 聊天错误卡：一句原因 + 展开详情（provider、HTTP 状态、步骤号、工具名、异常类型）+ 动作按钮。
-5. `app/Diagnostics.kt`：500 行环形日志 + 未捕获异常处理；复制时脱敏。
-6. 设置页加“诊断”入口。
-7. 测试：错误码映射、脱敏、`engage()` 分支；确保服务在线时不出现无障碍提示。
-
-现有可复用：
-- `AgentLoop.CODE_SERVICE_LOST`（`com.phoneuse.agent` 顶层常量）已用于标记可续跑的服务掉线。
-- `NetworkError.text(e)` 已处理代理不可达与中文。
-- `failureCode` 已在 `AgentRunner`/`EndOfRun` 里传递。
-- `ModelException.status/code/failure` 已存在。
+已完成，见 2.5。唯一没有真机复现的分支是 `OVERLAY_FAILED`（服务在线但系统拒绝浮窗），由单元测试和代码审查覆盖。
 
 ### 第 5 项：自动维持无障碍
 
@@ -172,6 +179,21 @@ adb install -r app\build\outputs\apk\debug\app-debug.apk
 5. 可选：`read_file/write_file/append_file` + 文件浏览器（需要“所有文件访问”）。
 6. 更新工具描述与 `ToolSpecsPinTest`；补测试。
 
+### 第 7 项：中文主界面
+
+已确认决策：
+
+- 首页、聊天页、抽屉、输入框、消息列表、结果卡、浮窗/进度条、通知文案全部中文。
+- 沿用 `tr(en, ko)` + `Zh` 字典，动态文案用 `tr(en, ko, zh)`；不复制 strings.xml。
+- 设置/模型/权限/诊断页已中文，作为基准。
+
+计划改动：
+
+1. 盘点主界面所有 `tr(...)` 英文字符串（HomeContent、TodayTiles、ChatScreen、Composer、MessageList、CardViews、DrawerContent、OverlayUi、Notifier/NotifyText、ResumeBanner、权限/确认卡文案）。
+2. 静态文案补 `i18n/Zh.kt`；带变量或计数的用三参数 `tr`。
+3. 新增 `ZhTest`：中文模式下主界面关键文案不得回落英文（至少首页、聊天、输入框、Resume、错误卡）。
+4. 真机切中文逐页验收（首页/聊天/抽屉/输入/卡片/浮窗/通知），并检查截断与按钮宽度。
+
 ### 第 3 项残留
 
 - 等第 5 项完成后，重新做一次“中断 → 续跑 → 真正跑完”的真机验收。
@@ -186,10 +208,12 @@ adb install -r app\build\outputs\apk\debug\app-debug.apk
 3. **Qwen International 端点 401**：当前 key 只适用 China 端点，不要切回 `dashscope-intl`。
 4. **Qwen 兼容接口可能不返回模型列表**：已有 Qwen 建议和手动输入兜底。
 5. **API key 已泄露在聊天记录**：务必轮换；不要把 key 写进交接文档或提交。
-6. **断点安全边界**：只用 `sawCard` 判断“中断前有确认卡”；用户授权过的发送/付款若没弹卡，续跑可能不二次确认。第 4 项可补更精确的 risk 元数据。
-7. **CRLF 警告**：`ChatScreen.kt` 被工具写过，git 提示 CRLF→LF；不影响编译，提交前可统一换行。
-8. **未提交改动**：所有改动都在工作区，没有 commit；`local.properties` 是 gitignored。
+6. **断点安全边界**：只用 `sawCard` 判断“中断前有确认卡”；用户授权过的发送/付款若没弹卡，续跑可能不二次确认。第 4 项未补更精确的 risk 元数据。
+7. **CRLF 警告**：`ChatScreen.kt` 被工具写过，git 提示 CRLF→LF；不影响编译。
+8. **提交状态**：基线 `bb6aec9` 已提交；第 4 项改动在其后单独提交；`local.properties` 是 gitignored。
 9. **测试数据**：真机有测试会话；release 包未安装（当前是 debug）。
+10. **`OVERLAY_FAILED` 未真机复现**：服务在线但系统拒绝浮窗的分支，只有映射单测和代码审查覆盖。
+11. **诊断日志无清理入口**：文件自动封顶约 200KB，暂不做“清空日志”按钮。
 
 ---
 
@@ -200,8 +224,11 @@ adb install -r app\build\outputs\apk\debug\app-debug.apk
 - `auth/ShizukuGrant.kt`, `auth/UserService.kt`, `auth/ShizukuCommands.kt`, `aidl/.../IUserService.aidl`
 - `chat/RunCheckpoint.kt`
 - `app/CheckpointSink.kt`, `app/ResumeNote.kt`, `app/AppProxy.kt`, `app/CompatibleModels.kt`
+- `app/RunFailure.kt`, `app/Diagnostics.kt`
+- `ui/chat/FailureCard.kt`, `ui/settings/DiagnosticsPage.kt`
 - `i18n/Zh.kt`, `i18n/LanguagePrefs.kt`
 - 测试：`ShizukuCommandsTest.kt`, `ResumeNoteTest.kt`, `LangTest.kt`, `CompatibleModelsTest.kt`
+- 测试（第 4 项）：`RunFailureTest.kt`, `DiagnosticsTest.kt`
 
 主要修改：
 
@@ -215,13 +242,29 @@ adb install -r app\build\outputs\apk\debug\app-debug.apk
 
 ---
 
-## 7. 新对话建议开场
+## 7. 开发流程（固定节奏）
 
-> “继续 G:\PhoneApp\openphone 的 OpenPhoneUse 改进。先读 HANDOFF.md 和 git status，确认基线；然后开始第 4 项：详细错误信息。不要改 Qwen 配置，不要动已保存的 key。”
+1. **改代码**：只改 `G:\PhoneApp\openphone` 源码。
+2. **单测**：先跑相关测试，必要时 `--tests`；至少保证 `compileDebugKotlin` 通过。
+3. **debug 安装**：`assembleDebug` + `adb install -r`，真机始终用 debug 包。
+4. **真机验证**：adb/uiautomator 点按、抓界面、拉数据库、看日志。
+5. **发现问题的处理**：
+   - 代码问题 → 回到第 1 步。
+   - 纯设备/网络问题（如 API key 区域、系统代理）→ 改手机设置，不改代码。
+   - 系统行为问题（如 vivo 掉无障碍）→ 记录到已知问题，归入对应任务，不在当前项硬改。
+6. **每个大项结束**：
+   - `gradlew.bat :app:testDebugUnitTest --rerun-tasks`
+   - `gradlew.bat :app:assembleRelease`
+   - release 只构建、不默认安装；装 release 前先确认签名与已装包一致。
+
+---
+
+## 8. 新对话建议开场
+
+> “继续 G:\PhoneApp\openphone 的 OpenPhoneUse 改进。先读 HANDOFF.md 和 git status，确认基线；然后开始第 5 项：自动维持无障碍。不要改模型配置，不要动已保存的 key。”
 
 建议顺序：
 
-1. 提交当前基线（或至少先 `git diff --check`）。
-2. 第 4 项：错误卡/诊断。
-3. 第 5 项：无障碍保活 → 再做第 3 项完整续跑验收。
-4. 第 6 项：内置编辑器/剪贴板/批量填表。
+1. 第 5 项：无障碍保活 → 再做第 3 项完整续跑验收。
+2. 第 6 项：内置编辑器/剪贴板/批量填表。
+3. 第 7 项：中文主界面。

@@ -4,6 +4,8 @@ All notable changes to OpenPhoneUse are listed here, newest first. The format fo
 
 ## [Unreleased]
 
+- **Clearer failures**: a run that stops now shows a card with a one-line reason, expandable technical details (code, provider, model, HTTP status, steps done, exception) and the next action: turn on accessibility, open settings, or retry. Retrying a task with steps resumes its checkpoint; retrying a chat re-runs the last message without adding it twice. A live accessibility service is never reported as off, including when only the control overlay was refused. **Settings → About → Diagnostics** copies a report with app/device facts, permissions, provider and recent events, without screen text, chats or API keys.
+
 - **Proxy and model setup**: the app follows the phone's HTTP proxy by default, so a local relay keeps working; **Settings → Phone control → Use the phone's HTTP proxy** turns it off for a direct connection, and a proxy that is down is named in the error. A second Qwen preset covers the China platform (`dashscope.aliyuncs.com`), and Qwen/DeepSeek model suggestions appear when a compatible server does not list its models.
 - **Simplified Chinese** for Settings, the model picker and the permissions screen. Choose **Settings → Display and voice → Language**: follow system, English, 한국어 or 中文. Untranslated screens stay in English until they are covered.
 - **Resume an interrupted task** instead of starting over: after a crash, a Stop, or the accessibility service going away, the chat shows how many steps were done and offers **Resume**. The run continues from the current screen with the finished steps and plan in view; **Discard** removes the checkpoint. Progress is kept for seven days.

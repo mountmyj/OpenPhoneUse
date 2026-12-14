@@ -49,12 +49,21 @@ interface ChatRunner {
     /** Continues an interrupted run; false when a run is already going or it cannot start. */
     fun resume(checkpoint: com.phoneuse.chat.RunCheckpoint): Boolean = false
 
+    /** The last run's failure for the error card, if any. */
+    val lastFailure: StateFlow<com.phoneuse.app.RunFailure?> get() = NO_FAILURE
+
+    fun dismissFailure() {}
+
+    /** Re-runs [text] in [conversationId] without storing a new user message (the error card's Retry). */
+    fun retry(conversationId: Long, text: String): Boolean = false
+
     /** Stops the run and returns once it has fully ended (its last writes done). */
     suspend fun stopAndWait() = stop()
     fun answer(cardId: Long, text: String): Boolean
 }
 
 private val NO_SEARCHES: StateFlow<Int> = MutableStateFlow(0)
+private val NO_FAILURE: StateFlow<com.phoneuse.app.RunFailure?> = MutableStateFlow(null)
 
 internal class AttachmentDraft {
     val files = MutableStateFlow<List<Attachment>>(emptyList())
@@ -70,11 +79,15 @@ fun AgentRunner.asChatRunner(): ChatRunner {
         override val liveSteps = runner.liveSteps
         override val liveSearches = runner.liveSearches
         override val card = runner.chatGate.card
+        override val lastFailure = runner.lastFailure
         override fun send(conversationId: Long?, text: String, fromCard: Boolean, attachments: List<Attachment>) =
             (if (fromCard) Source.CARD else Source.APP).let { source -> runner.send(conversationId, text, source, source.allowed(attachments)) }
         override fun steer(text: String) = runner.steer(text)
         override fun stop() = runner.stop()
         override fun resume(checkpoint: com.phoneuse.chat.RunCheckpoint) = runner.resume(checkpoint)
+        override fun dismissFailure() = runner.dismissFailure()
+        override fun retry(conversationId: Long, text: String) =
+            runner.send(conversationId, text, Source.APP, storeMessage = false)
         override suspend fun stopAndWait() = runner.stopAndWait()
         override fun answer(cardId: Long, text: String) = runner.chatGate.answer(cardId, text)
     }
@@ -118,6 +131,15 @@ class ChatViewModel(
         _current.flatMapLatest { id -> if (id == null) flowOf(null) else repo.checkpoint(id) },
         runner.running,
     ) { checkpoint, running -> checkpoint?.takeIf { !running && it.status.resumable } }
+        .stateIn(scope, SharingStarted.Eagerly, null)
+
+    /** The shown conversation's failed run, while nothing is running; the error card reads it. */
+    val failure: StateFlow<com.phoneuse.app.RunFailure?> = combine(
+        runner.lastFailure, _current, runner.running, resumable,
+    ) { failure, current, running, checkpoint ->
+        // A resumable task already has its Resume banner: two cards with the same action only compete.
+        failure?.takeIf { !running && it.conversationId == current && checkpoint == null }
+    }
         .stateIn(scope, SharingStarted.Eagerly, null)
 
     /**
@@ -371,6 +393,27 @@ class ChatViewModel(
     /** Drops the checkpoint, so the task starts over if asked again. */
     fun discardResume(checkpoint: com.phoneuse.chat.RunCheckpoint) {
         scope.launch { repo.deleteCheckpoint(checkpoint.conversationId) }
+    }
+
+    fun dismissFailure() = runner.dismissFailure()
+
+    /**
+     * Runs the failed request again: a task with steps resumes its checkpoint; a chat-only failure re-sends the
+     * last user message without storing it twice.
+     */
+    fun retryFailure(): Boolean {
+        if (runner.running.value) return false
+        val id = _current.value ?: return false
+        val text = messages.value.lastOrNull { it.role == MessageRole.USER }?.text ?: return false
+        scope.launch {
+            val checkpoint = repo.checkpoint(id).first()
+            if (checkpoint != null && checkpoint.steps.isNotEmpty()) {
+                runner.resume(checkpoint)
+            } else {
+                runner.retry(id, text)
+            }
+        }
+        return true
     }
 
     fun stop() = runner.stop()

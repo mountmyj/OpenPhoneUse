@@ -61,6 +61,8 @@ import com.phoneuse.chat.RunCheckpoint
 import kotlinx.coroutines.launch
 import java.time.ZonedDateTime
 import com.phoneuse.app.ChatCard
+import com.phoneuse.app.Diagnostics
+import com.phoneuse.app.FailureAction
 import com.phoneuse.chat.Attachment
 import com.phoneuse.files.AttachmentStore
 import com.phoneuse.phone.NotificationStore
@@ -69,6 +71,8 @@ import com.phoneuse.today.TodayLoader
 import com.phoneuse.today.TodaySummary
 import com.phoneuse.today.TodayTile
 import com.phoneuse.ui.home.runNudgeAction
+import com.phoneuse.ui.settings.PermissionKey
+import com.phoneuse.ui.settings.Permissions
 import com.phoneuse.ui.theme.FastTag
 import com.phoneuse.ui.theme.IconBtn
 import com.phoneuse.ui.theme.PuButton
@@ -132,6 +136,7 @@ fun ChatScreen(
     val anyCard by vm.card.collectAsState()
     val pending by vm.pending.collectAsState()
     val resumable by vm.resumable.collectAsState()
+    val failure by vm.failure.collectAsState()
 
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -256,6 +261,35 @@ fun ChatScreen(
                 .padding(start = 12.dp, end = 12.dp, top = 8.dp, bottom = 12.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
+            failure?.let { f ->
+                FailureCard(
+                    f,
+                    onAction = { action ->
+                        when (action) {
+                            FailureAction.RETRY -> if (!vm.retryFailure()) {
+                                Toast.makeText(
+                                    context,
+                                    tr("The task is still running", "작업이 아직 실행 중이에요", "任务仍在运行"),
+                                    Toast.LENGTH_SHORT,
+                                ).show()
+                            }
+                            FailureAction.OPEN_ACCESSIBILITY ->
+                                Permissions.open(context, PermissionKey.ACCESSIBILITY)
+                            FailureAction.OPEN_SETTINGS -> onModelChip()
+                        }
+                    },
+                    onCopy = {
+                        copyToClipboard(
+                            context,
+                            Diagnostics.snapshot(
+                                listOf("conversation=${f.conversationId}", "failure=${f.kind}") +
+                                    f.detail.map { (label, value) -> "$label: $value" },
+                            ),
+                        )
+                    },
+                    onDismiss = { vm.dismissFailure() },
+                )
+            }
             resumable?.let { checkpoint ->
                 ResumeBanner(
                     checkpoint,

@@ -19,6 +19,7 @@ class PhoneUseApp : Application() {
             osmdroidTileCache = File(cacheDir, "osmdroid/tiles")
         }
         AppGraph.init(this)
+        com.phoneuse.app.Diagnostics.init(this)
         com.phoneuse.understand.UnderstandScheduler.ensureSweep(this)
     }
 

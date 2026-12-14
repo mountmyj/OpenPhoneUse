@@ -194,6 +194,7 @@ fun SettingsScreen(
     var choice by rememberSaveable { mutableStateOf<Choice?>(null) }
     var permissionsOpen by rememberSaveable { mutableStateOf(false) }
     var licensesOpen by rememberSaveable { mutableStateOf(false) }
+    var diagnosticsOpen by rememberSaveable { mutableStateOf(false) }
     var exporting by remember { mutableStateOf(false) }
     // A shorter retention that would delete conversations at once: (days, how many) until confirmed.
     var shorten by remember { mutableStateOf<Pair<Int, Int>?>(null) }
@@ -230,6 +231,11 @@ fun SettingsScreen(
     if (licensesOpen) {
         BackHandler { licensesOpen = false }
         LicensesPage(onBack = { licensesOpen = false }, modifier = modifier)
+        return
+    }
+    if (diagnosticsOpen) {
+        BackHandler { diagnosticsOpen = false }
+        DiagnosticsPage(account, model, onBack = { diagnosticsOpen = false }, modifier = modifier)
         return
     }
 
@@ -406,6 +412,15 @@ fun SettingsScreen(
                     Text(BuildConfig.VERSION_NAME, style = MonoStyle, fontSize = 13.5.sp, color = c.textSub)
                 }
                 SubRow(tr("Open-source licenses", "오픈소스 라이선스"), tr("Libraries bundled in this app", "이 앱에 들어 있는 라이브러리"), onClick = { licensesOpen = true })
+                SubRow(
+                    tr("Diagnostics", "진단 정보", "诊断信息"),
+                    tr(
+                        "Version, permissions and recent events to copy",
+                        "버전, 권한, 최근 기록을 복사해요",
+                        "可复制的版本、权限和最近记录",
+                    ),
+                    onClick = { diagnosticsOpen = true },
+                )
             }
         }
     }

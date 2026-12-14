@@ -28,6 +28,13 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.withContext
 
 /**
+ * What [OverlaySession.engage] achieved, so the run can name the real cause: the overlay is up, there was no live
+ * accessibility service, or a live service refused the window. Only [SERVICE_OFF] may ask the user to turn the
+ * service on.
+ */
+enum class EngageResult { ENGAGED, SERVICE_OFF, OVERLAY_REFUSED }
+
+/**
  * The overlay side of one run. Nothing is shown and no touches are blocked until [engage]; once engaged,
  * [release] always gives touches back and hides the overlay, whatever happened.
  */
@@ -49,7 +56,9 @@ internal class OverlaySession(private val onStop: () -> Unit, private val onStee
     }
 
     /**
-     * Shows the overlay and blocks touches. Returns false when the accessibility service is not available.
+     * Shows the overlay and blocks touches. Returns [EngageResult.ENGAGED], or why it could not: no live
+     * accessibility service ([EngageResult.SERVICE_OFF]) or a live one whose window the system refused
+     * ([EngageResult.OVERLAY_REFUSED]).
      * Runs on the main thread, so both are applied (not just posted) by the time it returns. Never throws.
      *
      * A window the system refuses (BadTokenException: "token null is not valid") means the service instance we
@@ -60,21 +69,25 @@ internal class OverlaySession(private val onStop: () -> Unit, private val onStee
      * as off, so the app asks the user to switch it on again; nothing in the app can rebind it (switching our
      * own component off and on makes Android drop the service from the enabled list).
      */
-    suspend fun engage(conversationId: Long, firstLine: String): Boolean = withContext(Dispatchers.Main.immediate) {
-        if (overlay != null) return@withContext true
+    suspend fun engage(conversationId: Long, firstLine: String): EngageResult = withContext(Dispatchers.Main.immediate) {
+        if (overlay != null) return@withContext EngageResult.ENGAGED
+        var sawLiveService = false
         for (attempt in 0 until ENGAGE_TRIES) {
             val service = awaitLiveService(if (attempt == 0) 0 else ENGAGE_WAIT_MS)
             if (service == null) {
                 Log.w("PhoneUse", "accessibility connection lost (attempt ${attempt + 1})")
                 continue
             }
+            sawLiveService = true
             // A retry builds the overlay anew on the instance connected now.
             val manager = service.overlay?.takeUnless { it.isClosed || attempt > 0 } ?: service.rebuildOverlay()
-            if (tryShow(manager, conversationId, firstLine, attempt)) return@withContext true
+            if (tryShow(manager, conversationId, firstLine, attempt)) return@withContext EngageResult.ENGAGED
             delay(ENGAGE_RETRY_MS)
         }
-        PhoneUseAccessibilityService.instance?.let { if (!it.isConnectionLive()) it.reportConnectionLost() }
-        false
+        val service = PhoneUseAccessibilityService.instance
+        service?.let { if (!it.isConnectionLive()) it.reportConnectionLost() }
+        // A live service that still refused every window is a different fault: do not tell the user to turn it on.
+        if (sawLiveService && service?.isConnectionLive() == true) EngageResult.OVERLAY_REFUSED else EngageResult.SERVICE_OFF
     }
 
     private fun tryShow(manager: OverlayManager, conversationId: Long, firstLine: String, attempt: Int): Boolean {

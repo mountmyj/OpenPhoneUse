@@ -160,6 +160,15 @@ class AgentRunner(
     /** The conversation of the current run, or of the last run once it ended. */
     val activeConversation: StateFlow<Long?> = _activeConversation.asStateFlow()
 
+    private val _lastFailure = MutableStateFlow<RunFailure?>(null)
+
+    /** The last run's failure, for the chat's error card; cleared when a new run starts or the card is dismissed. */
+    val lastFailure: StateFlow<RunFailure?> = _lastFailure.asStateFlow()
+
+    fun dismissFailure() {
+        _lastFailure.value = null
+    }
+
     private val _streamingText = MutableStateFlow("")
 
     // The current turn's text as received; [streamingText] shows it without citation marks.
@@ -275,8 +284,10 @@ class AgentRunner(
         quiet: Boolean = source == Source.ROUTINE,
         /** Continue this interrupted run instead of starting a new message (see [resume]). */
         resume: RunCheckpoint? = null,
+        /** Store [text] as a new user message; false re-runs the last request (the error card's Retry). */
+        storeMessage: Boolean = true,
     ): Boolean {
-        if (source == Source.ASSIST && PhoneUseAccessibilityService.instance?.overlay == null) {
+        if (source == Source.ASSIST && !PhoneUseAccessibilityService.connected.value) {
             if (!quiet) toast(if (running.value) tr("Already running", "이미 실행 중이에요") else NO_SERVICE)
             return false
         }
@@ -288,12 +299,14 @@ class AgentRunner(
             finishing = false
             runSource = source
             _currentTask.value = text.trim()
+            _lastFailure.value = null
             val o = OverlaySession(onStop = { stop() }, onSteer = { steer(it) })
             overlay = o
             session = o
             // Lazy: the job is published before it can run, so stop() can never miss it.
-            scope.launch(start = CoroutineStart.LAZY) { run(conversationId, text, source, o, files, routine, suggested, resume) }
-                .also { job = it }
+            scope.launch(start = CoroutineStart.LAZY) {
+                run(conversationId, text, source, o, files, routine, suggested, resume, storeMessage)
+            }.also { job = it }
         }
         if (launched == null) {
             if (!quiet) toast(tr("Already running", "이미 실행 중이에요"))
@@ -347,6 +360,7 @@ class AgentRunner(
         routine: RoutineRun? = null,
         suggested: Boolean = false,
         resume: RunCheckpoint? = null,
+        storeMessage: Boolean = true,
     ) {
         // The run's state lives in [RunState] and its body in [runBody]: the end below stays in a small method.
         // A Stop used to abort the process here (ART: 'divide by zero' with a pending JobCancellationException)
@@ -354,7 +368,7 @@ class AgentRunner(
         // back and the running-task notification stayed.
         val st = RunState(RunSteps { _liveSteps.value = it })
         try {
-            runBody(st, conversationId, text, source, overlay, attachments, routine, suggested, resume)
+            runBody(st, conversationId, text, source, overlay, attachments, routine, suggested, resume, storeMessage)
         } finally {
             st.watcher?.cancel()
             val runJob = currentCoroutineContext().job
@@ -371,6 +385,11 @@ class AgentRunner(
                     ),
                     runJob,
                 )
+                Diagnostics.log(
+                    "run end outcome=${st.outcome} steps=${st.runSteps.snapshot().size} " +
+                        "calls=${st.modelCalls.get()} failure=${st.failure?.kind} " +
+                        "ms=${System.currentTimeMillis() - st.startedAt}",
+                )
             }
         }
     }
@@ -385,16 +404,24 @@ class AgentRunner(
         routine: RoutineRun?,
         suggested: Boolean,
         resume: RunCheckpoint?,
+        storeMessage: Boolean,
     ) {
         st.runJob = currentCoroutineContext()[Job]
         // Read once: getters in this very large method trip a D8 register bug (VerifyError on device).
         val msg = RunMessages()
 
         // Shows the overlay; from then on, losing the accessibility service cancels the run as a failure.
-        suspend fun engage(): Boolean {
-            if (overlay.active) return true
-            val id = st.conversation ?: return false
-            if (!overlay.engage(id, tr("Start: $text", "시작: $text"))) return false
+        suspend fun engage(): EngageResult {
+            if (overlay.active) return EngageResult.ENGAGED
+            val id = st.conversation ?: return EngageResult.SERVICE_OFF
+            val result = overlay.engage(id, tr("Start: $text", "시작: $text"))
+            if (result != EngageResult.ENGAGED) {
+                Diagnostics.log(
+                    "engage failed result=$result connected=${PhoneUseAccessibilityService.connected.value} " +
+                        "steps=${st.runSteps.snapshot().size}",
+                )
+                return result
+            }
             // A routine never turns the screen on by itself (it may fire at 3 a.m.); it only keeps a lit one on.
             awake.hold(wakeUp = source != Source.ROUTINE)
             st.watcher = scope.launch {
@@ -405,13 +432,14 @@ class AgentRunner(
                 st.serviceLost.set(true)
                 st.runJob?.cancel()
             }
-            return true
+            return EngageResult.ENGAGED
         }
 
         try {
             val firstId = conversationId ?: chats.createConversation(Attachment.title(text, attachments, TITLE_CHARS))
             st.conversation = firstId
             _activeConversation.value = firstId
+            Diagnostics.log("run start conv=$firstId source=$source resume=${resume != null} store=$storeMessage")
             st.startedAt = System.currentTimeMillis()
             st.sink = CheckpointSink(chats, scope)
             // One image budget per request: this message's photos first, then the newest earlier ones
@@ -435,7 +463,12 @@ class AgentRunner(
             }
             if (resume == null) {
                 // A conversation deleted meanwhile (retention, another screen): the run moves to a new one.
-                st.conversation = storeUserMessage(firstId, text, attachments, source.messageIsThirdParty(routine, suggested, attachments))
+                st.conversation = if (storeMessage) {
+                    storeUserMessage(firstId, text, attachments, source.messageIsThirdParty(routine, suggested, attachments))
+                } else {
+                    // Retry: the request is already the last user message of the history.
+                    firstId
+                }
             } else {
                 st.priorSteps = resume.steps
                 st.plan = resume.plan
@@ -455,10 +488,28 @@ class AgentRunner(
             }
             saveCheckpoint(st, text)
             val id = st.conversation ?: firstId
-            if (source == Source.ASSIST && !engage()) {
-                st.reply = msg.noService
-                toast(msg.noService)
-                return
+            if (source == Source.ASSIST) {
+                when (engage()) {
+                    EngageResult.ENGAGED -> Unit
+                    EngageResult.SERVICE_OFF -> {
+                        st.reply = msg.noService
+                        toast(msg.noService)
+                        failRun(
+                            st,
+                            if (PhoneUseAccessibilityService.connected.value) FailureKind.SERVICE_LOST
+                            else FailureKind.SERVICE_MISSING,
+                        )
+                        overlay.update(AgentEvent.Failed(msg.noService))
+                        return
+                    }
+                    EngageResult.OVERLAY_REFUSED -> {
+                        st.reply = msg.overlayFailed
+                        toast(msg.overlayFailed)
+                        failRun(st, FailureKind.OVERLAY_FAILED)
+                        overlay.update(AgentEvent.Failed(msg.overlayFailed))
+                        return
+                    }
+                }
             }
 
             val backend = resolveBackend()
@@ -466,6 +517,7 @@ class AgentRunner(
                 finishing = true
                 st.reply = msg.notSignedIn
                 overlay.update(AgentEvent.Failed(msg.notSignedIn))
+                failRun(st, FailureKind.NOT_SIGNED_IN)
                 return
             }
             // Memory for this message: the prompt's "기억" block, and the chips of the ones that match it.
@@ -514,6 +566,10 @@ class AgentRunner(
                 promptCacheKey = "phoneuse-conversation-$id",
                 verbosity = personalization.length.verbosity,
             )
+            // Facts for the error card and the diagnostics report: a provider host and a model name, never a key.
+            st.modelName = options.model
+            st.provider = providerLabel(backend)
+            Diagnostics.log("run model provider=${st.provider} model=${st.modelName}")
             val model = backend.client(options, http)
             // The fast helper (delegate): the provider's light model at low effort, unless the run already uses it
             // (a provider without a light model has no helper).
@@ -636,7 +692,8 @@ class AgentRunner(
                     // Handled before the loop touches the device, so touches are blocked in time.
                     AgentEvent.DeviceUse -> {
                         st.deviceUsed = true
-                        if (!engage()) throw NoServiceException()
+                        val engaged = engage()
+                        if (engaged != EngageResult.ENGAGED) throw EngageFailed(engaged)
                     }
                     is AgentEvent.Acting -> {
                         st.lastAction = event.description
@@ -683,34 +740,84 @@ class AgentRunner(
                         st.reply = event.message
                         st.failureCode = event.code
                         if (event.code == CODE_SERVICE_LOST) st.outcome = RunOutcome.SERVICE_LOST
+                        failRun(
+                            st,
+                            FailureRules.kind(event.reason, PhoneUseAccessibilityService.connected.value),
+                            event.httpStatus,
+                            event.exception,
+                        )
                     }
                     AgentEvent.Cancelled -> Unit
                 }
                 overlay.update(event)
                 flagThirdPartyEarly(st.runExecutor, st.conversation, st.flaggedThirdParty)
             }
-        } catch (e: NoServiceException) {
+        } catch (e: EngageFailed) {
             finishing = true
-            st.reply = msg.noService
+            val kind = when (e.result) {
+                EngageResult.OVERLAY_REFUSED -> FailureKind.OVERLAY_FAILED
+                else -> if (PhoneUseAccessibilityService.connected.value) FailureKind.SERVICE_LOST
+                else FailureKind.SERVICE_MISSING
+            }
+            val text = if (kind == FailureKind.OVERLAY_FAILED) msg.overlayFailed else msg.noService
+            st.reply = text
             st.outcome = RunOutcome.SERVICE_LOST
+            failRun(st, kind)
+            overlay.update(AgentEvent.Failed(text))
         } catch (e: CancellationException) {
             st.cancelled = true
             finishing = true
             val lost = st.serviceLost.get()
             st.reply = if (lost) msg.serviceLost else msg.cancelled
             st.outcome = if (lost) RunOutcome.SERVICE_LOST else RunOutcome.CANCELLED
+            if (lost) {
+                failRun(st, FailureKind.SERVICE_LOST)
+            }
             overlay.update(if (lost) AgentEvent.Failed(msg.serviceLost) else AgentEvent.Cancelled)
             throw e
         } catch (e: Exception) {
             Log.e(TAG, "agent run failed", e)
             finishing = true
             st.reply = msg.error
+            failRun(st, FailureKind.UNKNOWN, exception = e.javaClass.simpleName)
             overlay.update(AgentEvent.Failed(msg.error))
         }
     }
 
     private fun hasMcpTools(tools: com.phoneuse.agent.ConnectorTools?): Boolean =
         tools?.specs?.any { com.phoneuse.mcp.McpRegistry.isMcpTool(it.name) } == true
+
+    /**
+     * Records [kind] as this run's failure for the chat card and the diagnostics log. Facts only: the message
+     * stays in the reply, and screen text never reaches here.
+     */
+    private fun failRun(st: RunState, kind: FailureKind, httpStatus: Int? = null, exception: String? = null) {
+        val id = st.conversation ?: return
+        val failure = RunFailure(
+            conversationId = id,
+            kind = kind,
+            detail = FailureRules.details(
+                kind,
+                st.provider,
+                st.modelName,
+                httpStatus,
+                st.runSteps.snapshot().size,
+                exception,
+            ),
+        )
+        st.failure = failure
+        _lastFailure.value = failure
+        Diagnostics.log(
+            "run failed kind=$kind http=$httpStatus exception=$exception steps=${st.runSteps.snapshot().size}",
+        )
+    }
+
+    /** A provider host (compatible server) or the sign-in mode's name; never a URL with a key or query. */
+    private suspend fun providerLabel(backend: ModelBackend): String = if (backend.mode == AuthMode.COMPATIBLE) {
+        CompatibleEndpoints.displayHost(settings.compatibleBaseUrl.first())
+    } else {
+        backend.mode.name
+    }
 
     /**
      * The conversation's third-party flag, written as soon as the run has read text the user did not write (not
@@ -759,6 +866,10 @@ class AgentRunner(
         // How the run ended and finish's stay_in_app; they decide whether the chat comes back (ReturnPolicy).
         @Volatile var outcome = RunOutcome.FAILED
         @Volatile var failureCode: String? = null
+        // What the chat's error card shows; technical facts only, no message or screen text.
+        @Volatile var failure: RunFailure? = null
+        @Volatile var provider: String? = null
+        @Volatile var modelName: String? = null
         @Volatile var stayInApp = false
         @Volatile var runJob: Job? = null
         @Volatile var watcher: Job? = null
@@ -981,12 +1092,18 @@ class AgentRunner(
     private class RunMessages(
         val serviceLost: String = SERVICE_LOST,
         val noService: String = NO_SERVICE,
+        val overlayFailed: String = OVERLAY_FAILED,
         val notSignedIn: String = NOT_SIGNED_IN,
         val cancelled: String = CANCELLED,
         val error: String = ERROR,
     )
 
-    private class NoServiceException : CancellationException("accessibility service not connected")
+    /**
+     * The overlay could not come up; [result] says whether the service was missing or refused the window.
+     * It is a [CancellationException] because it is thrown from the flow collector: the loop rethrows it untouched
+     * and runBody maps it, instead of the loop's catch trying to emit a second failure.
+     */
+    private class EngageFailed(val result: EngageResult) : CancellationException("overlay not engaged: $result")
 
     private inline fun guarded(what: String, block: () -> Unit) {
         try {
@@ -1085,9 +1202,14 @@ class AgentRunner(
         const val MAX_CHECKPOINT_STEPS = 100
         const val MAX_PLAN_CHARS = 4_000
         const val MAX_DRAFT_CHARS = 4_000
-        val SERVICE_LOST: String get() = tr("Accessibility service was turned off", "접근성 서비스가 꺼졌어요")
-        val NO_SERVICE: String get() = tr("Please turn on the accessibility service", "접근성 서비스를 켜주세요")
-        val NOT_SIGNED_IN: String get() = tr("Sign in or add an API key in Settings", "설정에서 로그인하거나 API 키를 넣어 주세요")
+        val SERVICE_LOST: String get() = tr("Accessibility service was turned off", "접근성 서비스가 꺼졌어요", "无障碍服务已断开")
+        val NO_SERVICE: String get() = tr("Please turn on the accessibility service", "접근성 서비스를 켜주세요", "请开启无障碍服务")
+        val OVERLAY_FAILED: String get() = tr(
+            "Couldn't show the control panel. The accessibility service is still on: retry, or reopen the app.",
+            "조작 패널을 띄우지 못했어요. 접근성 서비스는 켜져 있어요: 다시 시도하거나 앱을 다시 열어 주세요.",
+            "无法显示操作浮窗。无障碍服务仍在运行：请重试，或重新打开应用。",
+        )
+        val NOT_SIGNED_IN: String get() = tr("Sign in or add an API key in Settings", "설정에서 로그인하거나 API 키를 넣어 주세요", "请在设置中登录或添加 API 密钥")
         val CANCELLED: String get() = tr("Stopped", "중단됨")
         val ERROR: String get() = tr("Something went wrong", "오류가 발생했어요")
     }
