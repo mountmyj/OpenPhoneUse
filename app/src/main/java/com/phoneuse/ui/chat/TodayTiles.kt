@@ -95,7 +95,7 @@ private fun ParcelTile(t: TodayTile.Parcels, onClick: () -> Unit, modifier: Modi
     Tile(modifier, onClick, tr("Ask where my parcel is", "택배 어디쯤 왔는지 묻기")) {
         Row(Modifier.fillMaxWidth()) {
             Text(tr("Parcels", "택배"), Modifier.weight(1f), fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold, color = c.textSub)
-            Text(tr("${t.count}", "${t.count}개"), style = MonoStyle, fontSize = 12.5.sp, color = c.textSub)
+            Text(tr("${t.count}", "${t.count}개", "${t.count} 项"), style = MonoStyle, fontSize = 12.5.sp, color = c.textSub)
         }
         Text(t.line, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, color = c.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
         val current = BAR_STAGES.indexOf(t.stage).takeIf { it >= 0 } ?: if (t.stage == ParcelStage.PICKUP_READY) BAR_STAGES.lastIndex else -1
@@ -136,7 +136,7 @@ private fun NotificationTile(t: TodayTile.Notifications, wide: Boolean, onClick:
             Text(tr("Unread alerts", "안 읽은 알림"), fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold, color = c.textSub)
             BigNumber("${t.unread}")
             Text(
-                if (t.reply > 0) tr("${t.reply} need${if (t.reply == 1) "s" else ""} reply →", "답장 필요 ${t.reply}개 →") else tr("View grouped →", "묶어서 보기 →"),
+                if (t.reply > 0) tr("${t.reply} need${if (t.reply == 1) "s" else ""} reply →", "답장 필요 ${t.reply}개 →", "${t.reply} 个待回复") else tr("View grouped →", "묶어서 보기 →"),
                 fontSize = 12.5.sp,
                 fontWeight = if (t.reply > 0) FontWeight.SemiBold else FontWeight.Normal,
                 color = if (t.reply > 0) c.accentText else c.textSub,
@@ -174,7 +174,7 @@ private fun SpendingTile(t: TodayTile.Spending, modifier: Modifier) {
         Text(Money.format(t.total, t.currency), style = MonoStyle, fontSize = 24.sp, lineHeight = 30.sp, fontWeight = FontWeight.SemiBold, letterSpacing = (-0.8).sp, color = c.text)
         t.diff?.let { diff ->
             Text(
-                tr("${TodaySummary.signed(diff, t.currency)} vs last month", "지난달보다 ${TodaySummary.signed(diff, t.currency)}"),
+                tr("${TodaySummary.signed(diff, t.currency)} vs last month", "지난달보다 ${TodaySummary.signed(diff, t.currency)}", "比上月 ${TodaySummary.signed(diff, t.currency)}"),
                 fontSize = 12.5.sp,
                 fontWeight = if (diff > 0) FontWeight.SemiBold else FontWeight.Normal,
                 color = if (diff > 0) c.accentText else c.textSub,
@@ -184,8 +184,8 @@ private fun SpendingTile(t: TodayTile.Spending, modifier: Modifier) {
             val d = java.time.Instant.ofEpochMilli(since).atZone(java.time.ZoneId.systemDefault()).toLocalDate()
             Text(tr("Since %d/%d".format(d.monthValue, d.dayOfMonth), "%d월 %d일부터".format(d.monthValue, d.dayOfMonth)), fontSize = 12.sp, color = c.textSub)
         }
-        if (t.refunds > 0) Text(tr("Refunds ${Money.format(t.refunds, t.currency)}", "환불 ${Money.format(t.refunds, t.currency)}"), fontSize = 12.sp, color = c.textSub)
-        if (t.pending > 0) Text(tr("Sorting ${t.pending}", "${t.pending}개 정리 중"), fontSize = 12.sp, color = c.textSub)
+        if (t.refunds > 0) Text(tr("Refunds ${Money.format(t.refunds, t.currency)}", "환불 ${Money.format(t.refunds, t.currency)}", "退款 ${Money.format(t.refunds, t.currency)}"), fontSize = 12.sp, color = c.textSub)
+        if (t.pending > 0) Text(tr("Sorting ${t.pending}", "${t.pending}개 정리 중", "正在整理 ${t.pending}"), fontSize = 12.sp, color = c.textSub)
     }
 }
 

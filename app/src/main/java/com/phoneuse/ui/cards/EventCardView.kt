@@ -73,7 +73,7 @@ fun EventCardView(card: EventCard, onAction: (CardAction) -> Unit, modifier: Mod
             }
             card.reminderMin?.let { min ->
                 val at = start?.minusMinutes(min.toLong())?.let { " · %02d:%02d".format(it.hour, it.minute) }.orEmpty()
-                FieldRow(tr("Reminder", "알림"), if (min == 0) tr("At start$at", "시작할 때$at") else tr("$min min before$at", "${min}분 전$at"))
+                FieldRow(tr("Reminder", "알림"), if (min == 0) tr("At start$at", "시작할 때$at", "开始时$at") else tr("$min min before$at", "${min}분 전$at", "提前 $min 分钟$at"))
             }
         }
         if (card.conflicts.isNotEmpty()) ConflictBox(card, start, end, onAction)
@@ -124,7 +124,7 @@ private fun ConflictBox(card: EventCard, start: LocalDateTime?, end: LocalDateTi
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         Text(
-            if (card.conflicts.size == 1) tr("You have “${first.title}” at the same time", "같은 시간에 ‘${first.title}’ 일정이 있어요") else tr("You have ${card.conflicts.size} events at the same time", "같은 시간에 일정 ${card.conflicts.size}개가 있어요"),
+            if (card.conflicts.size == 1) tr("You have “${first.title}” at the same time", "같은 시간에 ‘${first.title}’ 일정이 있어요", "你同时有“${first.title}”") else tr("You have ${card.conflicts.size} events at the same time", "같은 시간에 일정 ${card.conflicts.size}개가 있어요", "你同时有 ${card.conflicts.size} 个日程"),
             fontSize = 14.5.sp,
             fontWeight = FontWeight.SemiBold,
             color = c.money,

@@ -4,6 +4,8 @@ All notable changes to OpenPhoneUse are listed here, newest first. The format fo
 
 ## [Unreleased]
 
+- **Chinese main screens**: the home screen, chat, composer, drawer, message list and step cards, result cards, the control overlay, notifications, the failure card and the resume banner are now in Simplified Chinese, values included (a count or a time uses a Chinese template, not the English one). The Docs screen from the previous item is translated too.
+
 - **Faster text and code input**: `fill_fields` fills several fields in one call with one screen read; `type_text` can append to what a field already holds and skip the screen read afterwards; `copy_text` and `paste_text` use the phone's clipboard for long text; and a **Docs** screen keeps long text or code in the app, where the assistant can write, append, read and list it (`write_doc`, `append_doc`, `read_doc`, `list_docs`). Docs live in the app's own folder, need no storage permission, and are never treated as third-party content.
 
 - **Accessibility stays on**: while a task runs, a foreground service keeps the app alive, and if the system drops the accessibility service a keeper turns it back on through Shizuku within seconds, so the task continues instead of stopping. Without Shizuku, a notification and a chat banner offer one tap to restore; the app checks again after a reboot and every 15 minutes. **Settings › Phone control › Keep accessibility on** (on by default) turns the automatic part off. The permissions screen now shows how to allow autostart on vivo, Xiaomi, Huawei, OPPO and Samsung.

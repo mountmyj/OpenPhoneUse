@@ -427,7 +427,7 @@ private fun SearchLine(count: Int) {
     ) {
         Icon(PuIcons.Search, null, tint = pu.textSub, modifier = Modifier.size(14.dp))
         Spacer(Modifier.width(8.dp))
-        Text(tr("Checked $count site${if (count == 1) "" else "s"}", "웹 ${count}곳 확인"), fontSize = 12.5.sp, color = pu.textSub)
+        Text(tr("Checked $count site${if (count == 1) "" else "s"}", "웹 ${count}곳 확인", "已查看 ${count} 个网站"), fontSize = 12.5.sp, color = pu.textSub)
     }
 }
 
@@ -491,10 +491,10 @@ private fun StepsPanel(steps: List<StepLog>, live: Boolean) {
         ) {
             if (live) AgentDot() else Icon(PuIcons.Check, null, tint = pu.success, modifier = Modifier.size(16.dp))
             Spacer(Modifier.width(if (live) 10.dp else 8.dp))
-            val count = tr("${steps.size} step${if (steps.size == 1) "" else "s"}", if (live) "${steps.size}단계" else "작업 ${steps.size}단계")
+            val count = tr("${steps.size} step${if (steps.size == 1) "" else "s"}", if (live) "${steps.size}단계" else "작업 ${steps.size}단계", "${steps.size} 步")
             Text(
                 when {
-                    live -> tr("Working · ${steps.last().text}", "작업 중 · ${steps.last().text}")
+                    live -> tr("Working · ${steps.last().text}", "작업 중 · ${steps.last().text}", "处理中 · ${steps.last().text}")
                     open -> count
                     else -> "$count · ${steps.last().text}"
                 },

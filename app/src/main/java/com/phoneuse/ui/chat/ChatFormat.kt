@@ -97,7 +97,7 @@ fun relativeDay(updatedAt: Long, now: Long, zone: ZoneId): String {
     return when {
         days <= 0 -> "%02d:%02d".format(t.hour, t.minute)
         days == 1L -> tr("Yesterday", "어제")
-        days < 7 -> tr("${days}d ago", "${days}일 전")
+        days < 7 -> tr("${days}d ago", "${days}일 전", "${days} 天前")
         else -> monthDay(t.toLocalDate())
     }
 }
