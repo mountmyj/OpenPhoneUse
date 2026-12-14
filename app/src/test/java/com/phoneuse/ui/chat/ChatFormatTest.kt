@@ -1,7 +1,9 @@
 package com.phoneuse.ui.chat
 
 import com.phoneuse.chat.Conversation
+import com.phoneuse.i18n.AppLanguage
 import com.phoneuse.i18n.Lang
+import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Test
 import java.time.LocalDateTime
@@ -35,6 +37,20 @@ class ChatFormatTest {
         assertEquals("11.02 월 · 오전 9:05", homeDateLine(at(2026, 11, 2, 9, 5), zone))
         assertEquals("11.02 월 · 새벽 12:30", homeDateLine(at(2026, 11, 2, 0, 30), zone))
         assertEquals("11.02 월 · 오후 12:00", homeDateLine(at(2026, 11, 2, 12, 0), zone))
+    }
+
+    @After
+    fun reset() {
+        Lang.setOverride(AppLanguage.SYSTEM)
+    }
+
+    @Test
+    fun chineseDates() {
+        Lang.setOverride(AppLanguage.CHINESE)
+        assertEquals("11月1日 周日 · 19:40", homeDateLine(now, zone))
+        assertEquals("11月2日 周一 · 09:05", homeDateLine(at(2026, 11, 2, 9, 5), zone))
+        assertEquals("周六", conversationTime(at(2026, 10, 31, 9, 0), now, zone))
+        assertEquals("10月25日", conversationTime(at(2026, 10, 25, 9, 0), now, zone))
     }
 
     @Test

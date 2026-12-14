@@ -13,7 +13,12 @@ import java.util.Locale
 
 private val WEEKDAYS_KO = arrayOf("월", "화", "수", "목", "금", "토", "일")
 private val WEEKDAYS_EN = arrayOf("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun")
-private val WEEKDAYS get() = if (Lang.korean) WEEKDAYS_KO else WEEKDAYS_EN
+private val WEEKDAYS_ZH = arrayOf("周一", "周二", "周三", "周四", "周五", "周六", "周日")
+private val WEEKDAYS get() = when {
+    Lang.chinese -> WEEKDAYS_ZH
+    Lang.korean -> WEEKDAYS_KO
+    else -> WEEKDAYS_EN
+}
 
 private val HOME_DATE_EN = DateTimeFormatter.ofPattern("EEE, MMM d · h:mm a", Locale.ENGLISH)
 private val MONTH_DAY_EN = DateTimeFormatter.ofPattern("MMM d", Locale.ENGLISH)
@@ -46,9 +51,12 @@ private fun zoned(millis: Long, zone: ZoneId): ZonedDateTime = Instant.ofEpochMi
 private fun daysBetween(then: Long, now: Long, zone: ZoneId): Long =
     ChronoUnit.DAYS.between(zoned(then, zone).toLocalDate(), zoned(now, zone).toLocalDate())
 
-/** Home header line, e.g. "11.01 일 · 저녁 7:40". */
+/** Home header line, e.g. "11.01 일 · 저녁 7:40" or "12月14日 周一 · 22:04". */
 fun homeDateLine(now: Long, zone: ZoneId): String {
     val t = zoned(now, zone)
+    if (Lang.chinese) {
+        return "%d月%d日 %s · %02d:%02d".format(t.monthValue, t.dayOfMonth, WEEKDAYS[t.dayOfWeek.value - 1], t.hour, t.minute)
+    }
     if (!Lang.korean) return HOME_DATE_EN.format(t)
     val period = when (t.hour) {
         in 0..5 -> "새벽"
@@ -102,4 +110,8 @@ fun relativeDay(updatedAt: Long, now: Long, zone: ZoneId): String {
     }
 }
 
-private fun monthDay(d: LocalDate) = if (Lang.korean) "${d.monthValue}.${d.dayOfMonth}" else MONTH_DAY_EN.format(d)
+private fun monthDay(d: LocalDate) = when {
+    Lang.chinese -> "${d.monthValue}月${d.dayOfMonth}日"
+    Lang.korean -> "${d.monthValue}.${d.dayOfMonth}"
+    else -> MONTH_DAY_EN.format(d)
+}
