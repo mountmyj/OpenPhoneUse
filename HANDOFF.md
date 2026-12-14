@@ -1,8 +1,19 @@
 # OpenPhoneUse 交接文档
 
 > 用途：新开对话继续开发。最后更新：2026-12-14。
-> 仓库：`G:\PhoneApp\openphone`（`joungminsung/OpenPhoneUse`，基线 commit `474af3d`，MIT）
-> 注意：当前改动全部**未提交**，新对话先看 `git status`，建议先提交一个基线。
+> 仓库：`G:\PhoneApp\openphone`（`joungminsung/OpenPhoneUse`，MIT）
+> 当前提交：以 `git log -1` 为准；第 4 项功能提交 `9ebe42f`；基线 `bb6aec9`；上游基线 `474af3d`。
+
+---
+
+## 0. 当前状态（先看这里）
+
+- 已完成：第 1 项一键授权、第 2 项步数上限、第 3 项断点续跑、第 4 项详细错误信息与诊断。
+- 工作区干净；真机已安装 **0.0.11 debug**。
+- 真机：vivo V1916A / Android 11（SDK 30），USB `a0d33cc1`；无障碍已开启。
+- 模型：OpenAI 兼容 · `dashscope.aliyuncs.com` · `deepseek-v4.1-flash-1017`。**不要改配置，不要动已保存的 key。**
+- 下一项：**第 5 项 自动维持无障碍**（第 4 节）；完成后做第 3 项的完整续跑验收。
+- 第 4 项唯一未真机复现的分支：`OVERLAY_FAILED`（服务在线但系统拒绝浮窗），由单测和代码审查覆盖。
 
 ---
 
@@ -114,10 +125,11 @@ adb install -r app\build\outputs\apk\debug\app-debug.apk
   - 任务中途关闭无障碍 → 只显示 Resume 横幅（3 steps），诊断记录 `failure=SERVICE_LOST`。
   - 诊断页内容无 key/消息/屏幕文字。
 - **未真机复现**：`OVERLAY_FAILED`（服务在线但系统拒绝浮窗）只能靠映射单测和代码审查覆盖。
+- **未做**：错误卡“复制诊断”的剪贴板回读；诊断页展示的内容已逐项核对（无 key/消息/屏幕文字）。
 
 ### 2.6 验证状态
 
-- 第 4 项收尾：全量单测（`testDebugUnitTest --rerun-tasks`）通过；`assembleRelease`（R8）通过。
+- 第 4 项收尾（commit `9ebe42f`）：全量单测（`testDebugUnitTest --rerun-tasks`）通过；`assembleRelease`（R8）通过。
 - Debug 构建/安装：通过（0.0.11）。
 - 真机：vivo V1916A，Android 11（SDK 30），USB `a0d33cc1`。
 
@@ -210,7 +222,7 @@ adb install -r app\build\outputs\apk\debug\app-debug.apk
 5. **API key 已泄露在聊天记录**：务必轮换；不要把 key 写进交接文档或提交。
 6. **断点安全边界**：只用 `sawCard` 判断“中断前有确认卡”；用户授权过的发送/付款若没弹卡，续跑可能不二次确认。第 4 项未补更精确的 risk 元数据。
 7. **CRLF 警告**：`ChatScreen.kt` 被工具写过，git 提示 CRLF→LF；不影响编译。
-8. **提交状态**：基线 `bb6aec9` 已提交；第 4 项改动在其后单独提交；`local.properties` 是 gitignored。
+8. **提交状态**：基线 `bb6aec9`、第 4 项 `9ebe42f` 均已提交；工作区干净；`local.properties` 是 gitignored。
 9. **测试数据**：真机有测试会话；release 包未安装（当前是 debug）。
 10. **`OVERLAY_FAILED` 未真机复现**：服务在线但系统拒绝浮窗的分支，只有映射单测和代码审查覆盖。
 11. **诊断日志无清理入口**：文件自动封顶约 200KB，暂不做“清空日志”按钮。
@@ -261,10 +273,11 @@ adb install -r app\build\outputs\apk\debug\app-debug.apk
 
 ## 8. 新对话建议开场
 
-> “继续 G:\PhoneApp\openphone 的 OpenPhoneUse 改进。先读 HANDOFF.md 和 git status，确认基线；然后开始第 5 项：自动维持无障碍。不要改模型配置，不要动已保存的 key。”
+> “继续 G:\PhoneApp\openphone 的 OpenPhoneUse 改进。先读 HANDOFF.md 和 git status，确认第 4 项功能提交 `9ebe42f` 在历史里、工作区干净；然后开始第 5 项：自动维持无障碍。不要改模型配置，不要动已保存的 key。”
 
 建议顺序：
 
-1. 第 5 项：无障碍保活 → 再做第 3 项完整续跑验收。
-2. 第 6 项：内置编辑器/剪贴板/批量填表。
-3. 第 7 项：中文主界面。
+1. 先跑一次 `git status` + `:app:testDebugUnitTest --rerun-tasks` 确认基线。
+2. 第 5 项：无障碍保活 → 再做第 3 项完整续跑验收。
+3. 第 6 项：内置编辑器/剪贴板/批量填表。
+4. 第 7 项：中文主界面。
