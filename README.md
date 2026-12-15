@@ -2,7 +2,7 @@
 
 > ## 中文改进版 · 0.0.12（本仓库）
 >
-> 本仓库是 [`joungminsung/OpenPhoneUse`](https://github.com/joungminsung/OpenPhoneUse)（MIT）的**中文改进版**，不是上游官方发布。技术交接文档在本机 `zhikongji\项目总结-OpenPhoneUse.md`（不随仓库发布）。
+> 本仓库是 [`joungminsung/OpenPhoneUse`](https://github.com/joungminsung/OpenPhoneUse)（MIT）的**中文改进版**，不是上游官方发布。技术交接文档在本机 `IntelliVanguard\项目总结-OpenPhoneUse.md`（不随仓库发布）。
 >
 > 主要改进：
 >
