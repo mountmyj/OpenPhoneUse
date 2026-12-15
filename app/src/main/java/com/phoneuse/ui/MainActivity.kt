@@ -681,6 +681,10 @@ private fun AppRoot(
             },
             onDelete = { vm.delete(it) },
             onRename = { id, title -> vm.rename(id, title) },
+            onClearAll = {
+                vm.deleteAll()
+                scope.launch { drawerState.close() }
+            },
             onSettings = {
                 screen = Screen.SETTINGS
                 scope.launch { drawerState.close() }
@@ -816,7 +820,8 @@ private fun AppRoot(
                 // Coming back from routines or docs: show the left conversations list.
                 LaunchedEffect(backToDrawer, hasDrawer) {
                     if (backToDrawer) {
-                        if (hasDrawer) drawerState.open()
+                        // Appear at once: coming back should not replay the drawer's slide-in.
+                        if (hasDrawer) drawerState.snapTo(DrawerValue.Open)
                         backToDrawer = false
                     }
                 }

@@ -67,6 +67,8 @@ fun DrawerContent(
     onSelect: (Long) -> Unit,
     onDelete: (Long) -> Unit,
     onRename: (Long, String) -> Unit,
+    /** Clear every conversation (memory stays); confirmed by the drawer first. */
+    onClearAll: () -> Unit = {},
     onSettings: () -> Unit,
     modifier: Modifier = Modifier,
     /** The board's "루틴 n" tool button; [routinesOn] is how many are switched on. */
@@ -80,6 +82,7 @@ fun DrawerContent(
     var menuFor by remember { mutableStateOf<Conversation?>(null) }
     var renaming by remember { mutableStateOf<Conversation?>(null) }
     var renameText by remember { mutableStateOf("") }
+    var confirmClearAll by remember { mutableStateOf(false) }
     val now = remember(conversations) { System.currentTimeMillis() }
     val zone = remember { ZoneId.systemDefault() }
     val groups = remember(conversations, now) { groupConversations(conversations, now, zone) }
@@ -176,6 +179,21 @@ fun DrawerContent(
         }
 
         Box(Modifier.fillMaxWidth().height(1.dp).background(c.lineSoft))
+        if (groups.isNotEmpty()) {
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .height(42.dp)
+                    .clickable(role = Role.Button) { confirmClearAll = true }
+                    .padding(start = 20.dp, end = 20.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Icon(PuIcons.Trash, null, tint = c.textSub, modifier = Modifier.size(15.dp))
+                Spacer(Modifier.width(8.dp))
+                Text(tr("Clear chats", "대화 비우기", "清空会话"), fontSize = 13.sp, color = c.textSub)
+            }
+            Box(Modifier.fillMaxWidth().height(1.dp).background(c.lineSoft))
+        }
         Row(
             Modifier
                 .padding(start = 12.dp, end = 12.dp, top = 10.dp, bottom = 18.dp)
@@ -273,6 +291,23 @@ fun DrawerContent(
             dismissButton = {
                 TextButton(onClick = { renaming = null }) { Text(tr("Cancel", "취소"), color = c.text, fontSize = 15.sp) }
             },
+        )
+    }
+
+    if (confirmClearAll) {
+        DeleteDialog(
+            title = tr("Clear all chats?", "대화를 모두 비울까요?", "清空所有会话？"),
+            body = tr(
+                "All conversations and messages will be deleted. Memories stay.",
+                "모든 대화와 메시지가 지워져요. 기억은 그대로 남아요.",
+                "所有对话和消息都会被删除，记忆会保留。",
+            ),
+            confirm = tr("Clear", "비우기", "清空"),
+            onConfirm = {
+                confirmClearAll = false
+                onClearAll()
+            },
+            onDismiss = { confirmClearAll = false },
         )
     }
 }
