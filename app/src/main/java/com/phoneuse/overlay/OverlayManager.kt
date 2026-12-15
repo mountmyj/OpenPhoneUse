@@ -25,27 +25,20 @@ import androidx.lifecycle.setViewTreeViewModelStoreOwner
 import androidx.savedstate.setViewTreeSavedStateRegistryOwner
 import com.phoneuse.app.AppGraph
 import com.phoneuse.app.ThemeMode
-import com.phoneuse.app.withLine
 import com.phoneuse.assist.AssistVoiceActivity
 import com.phoneuse.assist.VoiceBridge
-import com.phoneuse.auth.GrantStep
-import com.phoneuse.auth.ShizukuGrant
-import com.phoneuse.i18n.tr
 import com.phoneuse.screen.Bounds
 import com.phoneuse.service.OverlayHooks
 import com.phoneuse.service.PhoneUseAccessibilityService
 import com.phoneuse.ui.chat.PanelDraft
 import com.phoneuse.ui.theme.PhoneUseTheme
 import com.phoneuse.ui.theme.isDark
-import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
-import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.suspendCancellableCoroutine
@@ -77,7 +70,6 @@ class OverlayManager(private val service: PhoneUseAccessibilityService) : Overla
     private val displayManager = service.getSystemService(Context.DISPLAY_SERVICE) as DisplayManager
     private val main = Handler(Looper.getMainLooper())
     private val owner = OverlayLifecycleOwner()
-    private val grantScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
 
     private var blocker: View? = null
     private var border: ComposeView? = null
@@ -91,6 +83,12 @@ class OverlayManager(private val service: PhoneUseAccessibilityService) : Overla
     private var shown = false
     private var blocking = true
     private var inputFocusable = false
+    /** The one-tap grant panel is open in the dock: the user is interacting with the overlay. */
+    private var grantPanelOpen = false
+    /** Touch blocking to restore when the grant panel closes (Shizuku and system dialogs need the screen). */
+    private var blockingBeforeGrant = true
+    /** True while the user is typing a steering instruction or using the grant panel. */
+    private val userBusy = MutableStateFlow(false)
     private var handoffId: Long? = null
     private var handoffAtBottom = false
     private var movedFrom: Bounds? = null
@@ -185,7 +183,7 @@ class OverlayManager(private val service: PhoneUseAccessibilityService) : Overla
                 onCardResult = { id, result -> onCardResult(id, result) },
                 onInputFocus = { setInputFocusable(it) },
                 onVoice = { startVoice(draft::appendSpeech) },
-                onGrant = { oneTapGrant() },
+                onGrantPanel = { setGrantPanel(it) },
                 onMoveHandoff = {
                     if (handoff != null && state.value.card == handoff) moveHandoff()
                 },
@@ -218,6 +216,8 @@ class OverlayManager(private val service: PhoneUseAccessibilityService) : Overla
         borderParams = null
         dockParams = null
         inputFocusable = false
+        grantPanelOpen = false
+        userBusy.value = false
         voiceRequest?.let(VoiceBridge::interrupt)
         voiceRequest = null
         panelDraft?.close()
@@ -232,34 +232,6 @@ class OverlayManager(private val service: PhoneUseAccessibilityService) : Overla
     suspend fun finishInput(runJob: Job) {
         closing = true
         voiceRequest?.let { VoiceBridge.finishForRun(it, runJob) }
-    }
-
-    /**
-     * The dock's one-tap Shizuku grant. It runs in place (no activity jump), and every step lands in the dock's
-     * log; the task keeps going meanwhile.
-     */
-    fun oneTapGrant() {
-        grantScope.launch {
-            state.update { withLine(it, tr("One-tap setup: starting…", "한 번에 설정: 시작할게요…", "一键授权：开始…")) }
-            val outcomes = ShizukuGrant.grantAllInteractive(service)
-            for (outcome in outcomes) {
-                val name = grantStepName(outcome.step)
-                val line = if (outcome.ok) {
-                    tr("$name: allowed", "$name: 허용됨", "$name：已允许")
-                } else {
-                    tr("$name: failed", "$name: 실패", "$name：失败") +
-                        outcome.detail.takeIf { it.isNotBlank() }?.let { " · $it" }.orEmpty()
-                }
-                state.update { withLine(it, line) }
-            }
-        }
-    }
-
-    private fun grantStepName(step: GrantStep): String = when (step) {
-        GrantStep.ACCESSIBILITY -> tr("Accessibility service", "접근성 서비스", "无障碍服务")
-        GrantStep.NOTIFICATION_ACCESS -> tr("Notification access", "알림 읽기", "通知读取")
-        GrantStep.BATTERY -> tr("Battery optimization exemption", "배터리 최적화 예외", "电池优化例外")
-        GrantStep.RUNTIME -> tr("Location, microphone, calendar, photos, notifications", "위치·마이크·캘린더·사진·알림", "位置、麦克风、日历、照片、通知")
     }
 
     private fun startVoice(append: (String) -> Unit) = onMain {
@@ -290,7 +262,6 @@ class OverlayManager(private val service: PhoneUseAccessibilityService) : Overla
 
     /** Final teardown: fails any open card request, hides the windows and ends the lifecycle for good. */
     fun destroy() {
-        grantScope.cancel()
         if (!isClosed) {
             isClosed = true
             onClosed()
@@ -310,12 +281,13 @@ class OverlayManager(private val service: PhoneUseAccessibilityService) : Overla
 
     override suspend fun <T> passThrough(starts: List<Pair<Int, Int>>, block: suspend () -> T): T {
         if (!shown) return block()
+        // Typing a steering instruction owns the screen for a moment: do not close the keyboard or tap behind it.
+        awaitUserIdle()
         var hidesDock = false
         var entered = false
         try {
             // Not cancellable: the increment and the finally below must stay balanced.
             withContext(NonCancellableMain) {
-                dropInputFocus()
                 hidesDock = starts.any { (x, y) -> isInDock(x, y) }
                 passDepth++
                 if (hidesDock) dockHideDepth++
@@ -337,6 +309,8 @@ class OverlayManager(private val service: PhoneUseAccessibilityService) : Overla
 
     override suspend fun <T> hiddenForCapture(block: suspend () -> T): T {
         if (!shown) return block()
+        // A screenshot while the user types would hide the input and capture the keyboard.
+        awaitUserIdle()
         var entered = false
         try {
             withContext(NonCancellableMain) {
@@ -356,6 +330,34 @@ class OverlayManager(private val service: PhoneUseAccessibilityService) : Overla
                 }
             }
         }
+    }
+
+    /** Waits (at most [USER_BUSY_WAIT_MS]) while the user types or uses the grant panel. */
+    private suspend fun awaitUserIdle() {
+        if (!userBusy.value) return
+        withTimeoutOrNull(USER_BUSY_WAIT_MS) { userBusy.first { !it } }
+        // Still busy after the limit: give the screen back as before (the dock must not swallow the gesture).
+        if (userBusy.value) withContext(NonCancellableMain) { dropInputFocus() }
+    }
+
+    /** The dock's one-tap grant panel opened or closed: pause agent actions while it is up. */
+    fun setGrantPanel(open: Boolean) = onMain {
+        if (grantPanelOpen == open) return@onMain
+        if (open) {
+            dropInputFocus()
+            // Shizuku's own screen and the permission dialog need touches: let them through, agent is paused.
+            blockingBeforeGrant = blocking
+            blocking = false
+        } else {
+            blocking = blockingBeforeGrant
+        }
+        grantPanelOpen = open
+        refreshBusy()
+        applyState()
+    }
+
+    private fun refreshBusy() {
+        userBusy.value = inputFocusable || grantPanelOpen
     }
 
     /**
@@ -400,6 +402,8 @@ class OverlayManager(private val service: PhoneUseAccessibilityService) : Overla
 
     override suspend fun releaseInputFocus() {
         if (!shown) return
+        // A global key (BACK/HOME) must not snatch the keyboard while the user is typing; wait, then yield it.
+        awaitUserIdle()
         val changed = withContext(NonCancellableMain) { dropInputFocus() }
         if (changed) delay(APPLY_DELAY_MS)
     }
@@ -409,6 +413,7 @@ class OverlayManager(private val service: PhoneUseAccessibilityService) : Overla
         focusClears.value++
         if (!inputFocusable) return false
         inputFocusable = false
+        refreshBusy()
         applyState()
         return true
     }
@@ -426,6 +431,7 @@ class OverlayManager(private val service: PhoneUseAccessibilityService) : Overla
         if (focusable && state.value.card is DockCard.HandOff) return
         if (inputFocusable == focusable) return
         inputFocusable = focusable
+        refreshBusy()
         applyState()
     }
 
@@ -449,6 +455,7 @@ class OverlayManager(private val service: PhoneUseAccessibilityService) : Overla
         } else WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
         if (id != null) {
             inputFocusable = false
+            refreshBusy()
             service.refreshIgnoredWindows()
             positionHandoff()
         }
@@ -600,6 +607,8 @@ class OverlayManager(private val service: PhoneUseAccessibilityService) : Overla
         /** A run never holds the screen on longer than this, even if the overlay is never hidden. */
         const val TAG = "PhoneUse"
         const val APPLY_DELAY_MS = 32L
+        /** How long an agent action waits for the user to finish typing / close the grant panel. */
+        const val USER_BUSY_WAIT_MS = 120_000L
         /** The longest a gesture waits for the blocker to stop taking touches (a frame that never comes). */
         const val APPLIED_TIMEOUT_MS = 400L
         /** How long a touch mark stays on screen. */

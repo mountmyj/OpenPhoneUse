@@ -37,11 +37,13 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -58,6 +60,7 @@ import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.semantics.Role
 import androidx.compose.foundation.layout.widthIn
@@ -86,7 +89,12 @@ import com.phoneuse.ui.theme.PuButton
 import com.phoneuse.ui.theme.PuIcons
 import com.phoneuse.ui.theme.SendCircle
 import com.phoneuse.ui.theme.pu
+import com.phoneuse.auth.GrantOutcome
+import com.phoneuse.auth.GrantStep
+import com.phoneuse.auth.ShizukuGrant
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import rikka.shizuku.Shizuku
 
 /** The agent-activity blue stays the same in light and dark (OverlayRunning board). */
 private val GlowEdge = Color(0xFFE4572E)
@@ -163,8 +171,8 @@ fun DockContent(
     onCardResult: (id: Long, result: String) -> Unit,
     onInputFocus: (Boolean) -> Unit,
     onVoice: () -> Unit = {},
-    /** Runs the Shizuku one-tap grant in place; results come back as dock lines. */
-    onGrant: () -> Unit = {},
+    /** The in-dock one-tap grant panel opened (true) or closed (false); the agent pauses while it is up. */
+    onGrantPanel: (Boolean) -> Unit = {},
     onMoveHandoff: () -> Unit = {},
     handoffSize: IntSize? = null,
     collapsed: Boolean = false,
@@ -184,6 +192,7 @@ fun DockContent(
 
     var wantKeyboard by remember { mutableStateOf(false) }
     var sendRefused by remember(draft.text) { mutableStateOf(false) }
+    var grantOpen by remember { mutableStateOf(false) }
     val focusManager = LocalFocusManager.current
     val keyboard = LocalSoftwareKeyboardController.current
 
@@ -221,6 +230,14 @@ fun DockContent(
 
     if (compactDock(collapsed, card, sendRefused)) {
         CompactDock(state.phase, onExpand = { onCollapse(false) }, onStop = onStop)
+        return
+    }
+
+    if (grantOpen) {
+        GrantDock(onClose = {
+            grantOpen = false
+            onGrantPanel(false)
+        })
         return
     }
 
@@ -275,7 +292,10 @@ fun DockContent(
                     Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    OneTapChip(onGrant)
+                    OneTapChip {
+                        grantOpen = true
+                        onGrantPanel(true)
+                    }
                     Spacer(Modifier.weight(1f))
                     Icon(PuIcons.Lock, null, tint = c.textSub, modifier = Modifier.size(12.dp))
                     Spacer(Modifier.width(4.dp))
@@ -296,7 +316,7 @@ fun DockContent(
     }
 }
 
-/** The small Shizuku grant button under the dock's input; the results are appended as dock lines. */
+/** The small Shizuku grant button under the dock's input; opens the in-dock grant panel. */
 @Composable
 private fun OneTapChip(onClick: () -> Unit) {
     val c = pu
@@ -318,6 +338,121 @@ private fun OneTapChip(onClick: () -> Unit) {
             color = c.text2,
         )
     }
+}
+
+/** The dock's one-tap grant panel: status, the one action that helps now, and each step's result. */
+@Composable
+private fun GrantDock(onClose: () -> Unit) {
+    val c = pu
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var available by remember { mutableStateOf(ShizukuGrant.available()) }
+    var permitted by remember { mutableStateOf(ShizukuGrant.permitted()) }
+    var granting by remember { mutableStateOf(false) }
+    var outcomes by remember { mutableStateOf<List<GrantOutcome>>(emptyList()) }
+    fun refresh() {
+        available = ShizukuGrant.available()
+        permitted = ShizukuGrant.permitted()
+    }
+    DisposableEffect(Unit) {
+        val listener = Shizuku.OnRequestPermissionResultListener { code, _ ->
+            if (code == ShizukuGrant.REQUEST_CODE) refresh()
+        }
+        Shizuku.addRequestPermissionResultListener(listener)
+        onDispose { Shizuku.removeRequestPermissionResultListener(listener) }
+    }
+    val shape = RoundedCornerShape(26.dp)
+    Box(
+        Modifier
+            .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom))
+            .padding(start = 10.dp, end = 10.dp, bottom = 14.dp),
+    ) {
+        Column(
+            Modifier
+                .fillMaxWidth()
+                .shadow(16.dp, shape, ambientColor = Color(0x2E14161A), spotColor = Color(0x2E14161A))
+                .clip(shape)
+                .background(c.surface)
+                .border(1.dp, c.line, shape)
+                .padding(start = 16.dp, end = 8.dp, top = 12.dp, bottom = 14.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    tr("One-tap setup", "한 번에 설정", "一键授权"),
+                    Modifier.weight(1f),
+                    fontSize = 15.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = c.text,
+                )
+                IconBtn(PuIcons.Close, tr("Close", "닫기", "关闭"), onClose, Modifier.size(36.dp), tint = c.textSub, iconSize = 18.dp)
+            }
+            Text(
+                tr(
+                    "Grant accessibility, notification access, the battery exemption and the app's permissions together. Needs Shizuku.",
+                    "접근성, 알림 읽기, 배터리 예외, 앱 권한을 한 번에 허용해요. Shizuku가 필요해요.",
+                    "一次性授予无障碍、通知读取、电池优化例外和应用运行时权限。需要 Shizuku。",
+                ),
+                Modifier.padding(end = 8.dp),
+                fontSize = 12.sp,
+                lineHeight = 17.sp,
+                color = c.textSub,
+            )
+            when {
+                !available -> {
+                    Text(
+                        tr("Shizuku is not running. Start it, then refresh.", "Shizuku가 실행 중이 아니에요. 시작한 뒤 새로고침해 주세요.", "Shizuku 没有运行。先启动它，再刷新。"),
+                        fontSize = 12.sp,
+                        color = c.text2,
+                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        PuButton(tr("Open Shizuku", "Shizuku 열기", "打开 Shizuku"), { ShizukuGrant.openManager(context) }, height = 38.dp, radius = 11.dp, fontSize = 13)
+                        PuButton(tr("Refresh", "새로고침", "刷新"), { refresh() }, kind = ButtonKind.OUTLINE, height = 38.dp, radius = 11.dp, fontSize = 13)
+                    }
+                }
+                !permitted -> PuButton(
+                    tr("Allow Shizuku", "Shizuku 허용", "允许 Shizuku"),
+                    { ShizukuGrant.requestPermission() },
+                    height = 38.dp, radius = 11.dp, fontSize = 13,
+                )
+                else -> PuButton(
+                    tr("Grant all", "모두 허용", "全部授权"),
+                    {
+                        scope.launch {
+                            granting = true
+                            outcomes = ShizukuGrant.grantAllInteractive(context)
+                            granting = false
+                            refresh()
+                        }
+                    },
+                    height = 38.dp, radius = 11.dp, fontSize = 13,
+                    enabled = !granting, loading = granting,
+                )
+            }
+            for (outcome in outcomes) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Icon(
+                        if (outcome.ok) PuIcons.Check else PuIcons.Alert,
+                        contentDescription = if (outcome.ok) tr("Allowed", "허용됨", "已允许") else tr("Failed", "실패", "失败"),
+                        tint = if (outcome.ok) c.success else c.accentText,
+                        modifier = Modifier.size(14.dp),
+                    )
+                    Spacer(Modifier.width(6.dp))
+                    Text(grantLabel(outcome.step), Modifier.weight(1f), fontSize = 12.sp, color = c.text2)
+                    if (outcome.detail.isNotBlank()) {
+                        Text(outcome.detail, fontSize = 11.sp, color = c.textSub, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                }
+            }
+        }
+    }
+}
+
+private fun grantLabel(step: GrantStep): String = when (step) {
+    GrantStep.ACCESSIBILITY -> tr("Accessibility service", "접근성 서비스", "无障碍服务")
+    GrantStep.NOTIFICATION_ACCESS -> tr("Notification access", "알림 읽기", "通知读取")
+    GrantStep.BATTERY -> tr("Battery optimization exemption", "배터리 최적화 예외", "电池优化例外")
+    GrantStep.RUNTIME -> tr("Location, microphone, calendar, photos, notifications", "위치·마이크·캘린더·사진·알림", "位置、麦克风、日历、照片、通知")
 }
 
 @Composable
