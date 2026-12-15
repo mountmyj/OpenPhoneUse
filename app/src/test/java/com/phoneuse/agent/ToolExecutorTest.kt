@@ -311,6 +311,17 @@ class ToolExecutorTest {
         assertTrue(dev.calls.none { it.startsWith("tap(") })
     }
 
+    // Two labels that match the same way are not one: a replay stops rather than tap the first (#63).
+    @Test fun aReplayStopsWhenTwoLabelsMatchIgnoringCaseAndSpaces() = runTest {
+        val s = snap("Ann A", "Anna")
+        val dev = FakeDeviceController(listOf(s))
+        val ex = ToolExecutor(dev, FakeUserGate())
+        val actions = kotlinx.serialization.json.Json.parseToJsonElement("""[{"tool":"tap","args":{"target":"Anna"}}]""") as kotlinx.serialization.json.JsonArray
+        val r = ex.replayRoute(actions, screenOf(s))
+        assertTrue(r.output, r.output.contains("STOPPED"))
+        assertTrue(dev.calls.none { it.startsWith("tap(") })
+    }
+
     @Test fun aReplayFindsOnlyTheExactLabel() = runTest {
         val s = snap("예약하기", "B")
         val dev = FakeDeviceController(listOf(s))

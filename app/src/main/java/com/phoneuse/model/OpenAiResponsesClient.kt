@@ -59,23 +59,35 @@ class OpenAiResponsesClient(
         onSearch: (WebSearchCall) -> Unit,
     ): ModelTurn {
         var verbosity = options.verbosity?.takeIf { verbosityKey() !in noVerbosity }
-        var carry = verbosityKey() !in noReasoningCarry
-        var droppedCarry = false
+        var carry = verbosityKey() !in noReasoningCarry && !off("include")
+        var searchSources = options.webSearch && !off("include") && !off(SEARCH_SOURCES)
+        // The include value left out last; see the success branch.
+        var dropped: String? = null
         while (true) {
             try {
-                val turn = send(body(instructions, input, tools, verbosity, carry), onTextDelta, onSearch)
+                val turn = send(body(instructions, input, tools, verbosity, carry, searchSources), onTextDelta, onSearch)
                 // Remembered only once the request without it went through: a 400 that merely mentioned it (and
-                // fails anyway) must not turn reasoning carry off for every later run.
-                if (droppedCarry) noReasoningCarry += verbosityKey()
+                // fails anyway) must not turn reasoning carry off for every later run. When both values had to go,
+                // only the last one is known to matter; a wrongly blamed first one is tried again next call.
+                when (dropped) {
+                    ENCRYPTED_REASONING -> noReasoningCarry += verbosityKey()
+                    SEARCH_SOURCES -> rejected += verbosityKey() + "|" + SEARCH_SOURCES
+                }
                 return turn
             } catch (e: ModelException) {
-                // Some backends or models reject text.verbosity or encrypted reasoning: drop that one, for the rest
-                // of the session, and try again.
                 if (e.status != 400) throw e
+                // A backend can accept encrypted reasoning and reject search sources, or vice versa.
+                val include = rejectedInclude(e, carry, searchSources)
+                if (include != null) {
+                    if (include == SEARCH_SOURCES) searchSources = false else carry = false
+                    dropped = include
+                    continue
+                }
+                val param = errorField(e.message.orEmpty(), "param")
                 // The ChatGPT plan route names a field it does not take (error.param): leave it out from now on.
                 // Rejected tools are sent again grouped in a namespace, the form that route documents.
                 if (e.code == UNSUPPORTED_CAPABILITY) {
-                    val field = droppable(errorField(e.message.orEmpty(), "param"))
+                    val field = droppable(param)
                     if (field != null && rejected.add(verbosityKey() + "|" + field)) {
                         if (field == "text") verbosity = null
                         if (field == "include") carry = false
@@ -87,10 +99,6 @@ class OpenAiResponsesClient(
                     verbosity != null && rejectsVerbosity(e.message) -> {
                         noVerbosity += verbosityKey()
                         verbosity = null
-                    }
-                    carry && rejectsReasoning(e.message) -> {
-                        carry = false
-                        droppedCarry = true
                     }
                     else -> throw e
                 }
@@ -110,6 +118,7 @@ class OpenAiResponsesClient(
         tools: List<ToolSpec>,
         verbosity: String?,
         carryReasoning: Boolean,
+        searchSources: Boolean,
     ): String =
         buildJsonObject {
             put("model", options.model)
@@ -118,7 +127,10 @@ class OpenAiResponsesClient(
                 // Reasoning from another provider (the user switched mid-conversation) means nothing here.
                 input.forEach { if (it !is InputItem.Reasoning || (carryReasoning && it.raw.isOpenAiReasoning())) add(it.toJson()) }
             })
-            if (carryReasoning && !off("include")) put("include", buildJsonArray { add(JsonPrimitive("reasoning.encrypted_content")) })
+            if (!off("include") && (carryReasoning || searchSources)) put("include", buildJsonArray {
+                if (carryReasoning) add(JsonPrimitive(ENCRYPTED_REASONING))
+                if (searchSources) add(JsonPrimitive(SEARCH_SOURCES))
+            })
             put("tools", buildJsonArray {
                 if (off("tools")) {
                     if (tools.isNotEmpty()) add(buildJsonObject {
@@ -154,18 +166,29 @@ class OpenAiResponsesClient(
         return p.substringBefore('.').substringBefore('[').takeIf { it in DROPPABLE }
     }
 
+    /**
+     * The include value a 400 rejects, among those sent, or null when it is not about one. An index in error.param
+     * names it; otherwise a value the message names. A bare "include" (a model without encrypted reasoning) or a
+     * message naming both (a list of allowed values) blames reasoning first, as before search sources were sent;
+     * the plan route's bare "include" is its unsupported-field error, handled by the caller.
+     */
+    private fun rejectedInclude(e: ModelException, carry: Boolean, searchSources: Boolean): String? {
+        val sent = listOfNotNull(ENCRYPTED_REASONING.takeIf { carry }, SEARCH_SOURCES.takeIf { searchSources })
+        val message = e.message.orEmpty()
+        val param = errorField(message, "param")
+        val named = sent.filter { message.contains(it, ignoreCase = true) }
+        return when {
+            param != null && param.startsWith("include[") ->
+                param.removePrefix("include[").substringBefore(']').toIntOrNull()?.let(sent::getOrNull)
+            named.size == 1 -> named.single()
+            named.size > 1 -> sent.first()
+            param == "include" && e.code != UNSUPPORTED_CAPABILITY -> sent.firstOrNull()
+            else -> null
+        }
+    }
+
     /** Only an error that names verbosity: other 400s that mention some "text" field are real errors. */
     private fun rejectsVerbosity(message: String?): Boolean = message?.contains("verbosity", ignoreCase = true) == true
-
-    /**
-     * Only an error about the include parameter or encrypted reasoning itself: a 400 about reasoning.effort or an
-     * input item merely mentions "reasoning" and is a real error.
-     */
-    private fun rejectsReasoning(message: String?): Boolean {
-        if (message == null) return false
-        if (message.contains("reasoning.encrypted_content", ignoreCase = true)) return true
-        return errorField(message, "param") == "include"
-    }
 
     /** [field] of the error object in a JSON error body (`{"error":{...}}` or the root), or null. */
     private fun errorField(body: String, field: String): String? = try {
@@ -208,6 +231,8 @@ class OpenAiResponsesClient(
         private val reported = HashSet<String>()
         /** Items from `output_item.done`, in order: a stream may complete with an empty `output`. */
         val doneItems = ArrayList<JsonElement>()
+        /** Pages from `output_text.annotation.added` events, in order. */
+        val cited = ArrayList<Citation>()
         val startedNs = System.nanoTime()
         var firstByteNs = 0L
         var firstOutputNs = 0L
@@ -295,8 +320,15 @@ class OpenAiResponsesClient(
                 item?.let(WebSearch::parseCall)?.let { listener.search(it, done = type == "response.output_item.done") }
                 if (item != null && type == "response.output_item.done") listener.doneItems += item
             }
-            "response.completed" -> return parse(event.data, listener.doneItems)
-            "response.incomplete" -> return incomplete(event.data, listener.doneItems)
+            // A citation the model writes in a function call's arguments (the answer it passes to finish) is reported
+            // only by this event: the call's item has no annotations.
+            "response.output_text.annotation.added" -> runCatching {
+                json.parseToJsonElement(event.data).jsonObject["annotation"] as? JsonObject
+            }.getOrNull()
+                ?.takeIf { (it["type"] as? JsonPrimitive)?.contentOrNull == "url_citation" }
+                ?.let(WebSearch::link)?.let { listener.cited += it }
+            "response.completed" -> return parse(event.data, listener.doneItems, listener.cited)
+            "response.incomplete" -> return incomplete(event.data, listener.doneItems, listener.cited)
             "response.failed", "error" -> {
                 val err = failureError(event.data)
                 val message = (err?.get("message") as? JsonPrimitive)?.contentOrNull ?: event.data.take(ERROR_BODY_LIMIT)
@@ -319,7 +351,7 @@ class OpenAiResponsesClient(
      * any other reason (a content filter, ...) or nothing usable is a final error: the same request would stop the
      * same way, so it is not retried.
      */
-    private fun incomplete(data: String, streamed: List<JsonElement>): ModelTurn {
+    private fun incomplete(data: String, streamed: List<JsonElement>, cited: List<Citation>): ModelTurn {
         val reason = try {
             val response = json.parseToJsonElement(data).jsonObject["response"] as? JsonObject
             ((response?.get("incomplete_details") as? JsonObject)?.get("reason") as? JsonPrimitive)?.contentOrNull
@@ -327,14 +359,17 @@ class OpenAiResponsesClient(
             null
         } ?: "unknown"
         if (reason == "max_output_tokens") {
-            val turn = try { parse(data, streamed) } catch (e: ModelException) { null }
+            val turn = try { parse(data, streamed, cited) } catch (e: ModelException) { null }
             if (turn != null && (turn.text != null || turn.calls.isNotEmpty())) return turn
         }
         throw ModelException(200, "The model stopped early ($reason)", code = "incomplete:$reason", retryable = false, failure = ModelFailure.STOPPED_EARLY)
     }
 
-    /** [data] is the `response.completed` event payload; [streamed] stands in when its `output` is empty. */
-    private fun parse(data: String, streamed: List<JsonElement>): ModelTurn {
+    /**
+     * [data] is the `response.completed` event payload; [streamed] stands in when its `output` is empty. [cited] are
+     * the pages the stream's annotation events named.
+     */
+    private fun parse(data: String, streamed: List<JsonElement>, cited: List<Citation>): ModelTurn {
         try {
             val root = json.parseToJsonElement(data).jsonObject.getValue("response").jsonObject
             val text = StringBuilder()
@@ -368,7 +403,24 @@ class OpenAiResponsesClient(
                 val cached = (u["input_tokens_details"] as? JsonObject)?.get("cached_tokens")?.jsonPrimitive?.intOrNull ?: 0
                 if (inTok != null && outTok != null) Usage(inTok, outTok, cached) else null
             }
-            return ModelTurn(if (hasText) text.toString() else null, calls, usage, WebSearch.citations(output), reasoning = reasoning)
+            // Each search item carries its result URLs when the request asked for them (SEARCH_SOURCES).
+            val searches = output.mapNotNull { (it as? JsonObject)?.let(WebSearch::parseCall) }.toMutableList()
+            // URLs a completed stream item listed are kept when the final output leaves its search out or lists it
+            // without them. The run joins searches by ID, so an item without one is left as the final output has it.
+            for (item in streamed) {
+                val call = (item as? JsonObject)?.let(WebSearch::parseCall) ?: continue
+                if (call.id == null || call.sources.isEmpty()) continue
+                val index = searches.indexOfFirst { it.id == call.id }
+                if (index < 0) {
+                    searches += call
+                } else {
+                    val final = searches[index]
+                    searches[index] = final.copy(sources = (final.sources + call.sources).withUniqueUrls())
+                }
+            }
+            // A citation on a completed stream item is kept even when the final output leaves it out.
+            val citations = (WebSearch.citations(JsonArray(streamed + output)) + cited).withUniqueUrls()
+            return ModelTurn(if (hasText) text.toString() else null, calls, usage, citations, reasoning = reasoning, searches = searches)
         } catch (e: Exception) {
             throw ModelException(200, "Failed to parse response: ${e.message}", failure = ModelFailure.BAD_RESPONSE)
         }
@@ -436,6 +488,8 @@ class OpenAiResponsesClient(
 
     internal companion object {
         val JSON_MEDIA_TYPE = "application/json".toMediaType()
+        private const val ENCRYPTED_REASONING = "reasoning.encrypted_content"
+        private const val SEARCH_SOURCES = "web_search_call.action.sources"
 
         /** Error types that name the case better than the code beside them. */
         private val KNOWN_CODES = setOf("usage_limit_reached", "usage_not_included", "insufficient_quota")

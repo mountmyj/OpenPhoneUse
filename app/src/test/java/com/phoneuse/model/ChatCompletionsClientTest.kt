@@ -31,6 +31,10 @@ class ChatCompletionsClientTest {
     private fun client(model: String = "grok-test") =
         ChatCompletionsClient(endpoint(), "test-key", ModelOptions(model, fast = false, effort = "low"), http)
 
+    /** A client told what [OpenCodeGateway] would pass it for a server on opencode.ai. */
+    private fun openCodeClient(session: String) =
+        ChatCompletionsClient(endpoint(), "test-key", ModelOptions("deepseek-v4.1-flash", fast = false, effort = "low"), http, session = session)
+
     private val tool = ToolSpec("tap", "Tap a node", buildJsonObject { put("type", "object") })
 
     private fun sse(vararg chunks: String) = MockResponse()
@@ -56,6 +60,22 @@ class ChatCompletionsClientTest {
         val fn = body["tools"]!!.jsonArray[0].jsonObject
         assertEquals("function", fn["type"]!!.jsonPrimitive.content)
         assertEquals("tap", fn["function"]!!.jsonObject["name"]!!.jsonPrimitive.content)
+    }
+
+    @Test fun sendsOpenCodeSessionHeaderOnEveryCallOfTheConversation() = runBlocking {
+        server.enqueue(sse("""{"choices":[{"delta":{"content":"hi"},"finish_reason":"stop"}]}"""))
+        server.enqueue(sse("""{"choices":[{"delta":{"content":"again"},"finish_reason":"stop"}]}"""))
+        val openCode = openCodeClient("phoneuse-conversation-7")
+        openCode.next("be helpful", listOf(InputItem.UserText("hello")), listOf(tool)) {}
+        openCode.next("be helpful", listOf(InputItem.UserText("hello again")), listOf(tool)) {}
+        assertEquals("phoneuse-conversation-7", server.takeRequest().getHeader("x-opencode-session"))
+        assertEquals("phoneuse-conversation-7", server.takeRequest().getHeader("x-opencode-session"))
+    }
+
+    @Test fun sendsNoOpenCodeSessionHeaderToOtherServers() = runBlocking {
+        server.enqueue(sse("""{"choices":[{"delta":{"content":"hi"},"finish_reason":"stop"}]}"""))
+        client().next("be helpful", listOf(InputItem.UserText("hello")), listOf(tool)) {}
+        assertNull(server.takeRequest().getHeader("x-opencode-session"))
     }
 
     @Test fun streamsTextAndAccumulatesToolCallsByIndexWithUsage() = runBlocking {

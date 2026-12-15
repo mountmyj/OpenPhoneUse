@@ -38,10 +38,12 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -71,6 +73,7 @@ import com.phoneuse.files.AttachmentStore
 import com.phoneuse.phone.NotificationStore
 import com.phoneuse.proactive.ProactiveSystem
 import com.phoneuse.today.TodayLoader
+import com.phoneuse.today.TodayLayout
 import com.phoneuse.today.TodaySummary
 import com.phoneuse.today.TodayTile
 import com.phoneuse.ui.home.runNudgeAction
@@ -103,6 +106,11 @@ enum class ChatPaneLayout {
 @Composable
 fun ChatScreen(
     vm: ChatViewModel,
+    homeSession: Int,
+    onNewChat: () -> Unit,
+    todayLayout: TodayLayout?,
+    todayLayoutReady: Boolean,
+    onChangeTodayLayout: (TodayLayout, (TodayLayout) -> TodayLayout) -> Unit,
     current: Long?,
     attach: AttachActions,
     model: String,
@@ -134,7 +142,7 @@ fun ChatScreen(
     val active by vm.activeConversation.collectAsState()
     val streaming by vm.streamingText.collectAsState()
     val liveSteps by vm.liveSteps.collectAsState()
-    val liveSearches by vm.liveSearches.collectAsState()
+    val liveWebSearch by vm.liveWebSearch.collectAsState()
     // Only the card of the run shown here; another chat's question shows as the banner below.
     val card by vm.cardHere.collectAsState()
     val anyCard by vm.card.collectAsState()
@@ -157,6 +165,9 @@ fun ChatScreen(
     }
 
     val home = current == null && messages.isEmpty()
+    var editingToday by rememberSaveable(home, homeSession) { mutableStateOf(false) }
+    // A pending question or running task keeps its composer and stop controls.
+    val fullEditor = home && editingToday && !running && card == null && !attach.busy()
     val listState = paneState.listState(current)
     // Newest content is item 0 of the reversed list. The list keeps its position by item key, so a new
     // message would land below the screen: follow new messages and the start/end of a live answer.
@@ -195,7 +206,7 @@ fun ChatScreen(
         if (progress) {
             ProgressHeader(onStop = { vm.stop() })
         } else {
-            TopBar(model, fast, showMenuButton, onMenu, onModelChip, onNewChat = { vm.newChat() })
+            TopBar(model, fast, showMenuButton, onMenu, onModelChip, onNewChat = onNewChat)
         }
 
         Box(Modifier.weight(1f).fillMaxWidth()) {
@@ -218,37 +229,44 @@ fun ChatScreen(
                 }
                 val proactive = remember { ProactiveSystem.get(context) }
                 val nudgeLog by proactive.log.entries.collectAsState()
-                HomeContent(
-                    latest = conversations.firstOrNull(),
-                    onQuickAction = { qa ->
-                        onInput(TextFieldValue(qa.prompt, TextRange(qa.prompt.length)))
-                        focusRequest++
-                    },
-                    onContinue = { vm.select(it) },
-                    modifier = Modifier.fillMaxSize(),
-                    tiles = tiles,
-                    tileActions = TodayTileActions(
-                        onParcel = {
-                            onInput(TextFieldValue(TodaySummary.PARCEL_PROMPT, TextRange(TodaySummary.PARCEL_PROMPT.length)))
+                key(homeSession) {
+                    HomeContent(
+                        savedLayout = todayLayout,
+                        layoutReady = todayLayoutReady,
+                        onLayoutChange = onChangeTodayLayout,
+                        editing = editingToday,
+                        onEditingChange = { editingToday = it },
+                        latest = conversations.firstOrNull(),
+                        onQuickAction = { qa ->
+                            onInput(TextFieldValue(qa.prompt, TextRange(qa.prompt.length)))
                             focusRequest++
                         },
-                        onDigest = onOpenDigest,
-                        // The event by its time only (its title may come from someone else's invitation).
-                        onEvent = { item ->
-                            if (!vm.startCardPrompt(tr("Show my ${item.time} event today as a card", "오늘 ${item.time} 일정 카드로 보여줘", "把今天的 ${item.time} 日程做成卡片给我看"))) {
-                                Toast.makeText(context, tr("You can do that when the current task finishes", "지금 작업이 끝나면 할 수 있어요"), Toast.LENGTH_SHORT).show()
-                            }
-                        },
-                    ),
-                    nudgeLog = nudgeLog,
-                    onNudgeAction = { sent, action -> runNudgeAction(context, sent.dedupeKey, action) { vm.startCardPrompt(it) } },
-                    onNudgeClose = { proactive.ignored(it.dedupeKey) },
-                )
+                        onContinue = { vm.select(it) },
+                        modifier = if (fullEditor) Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.navigationBars.only(WindowInsetsSides.Bottom)) else Modifier.fillMaxSize(),
+                        tiles = tiles,
+                        tileActions = TodayTileActions(
+                            onParcel = {
+                                onInput(TextFieldValue(TodaySummary.PARCEL_PROMPT, TextRange(TodaySummary.PARCEL_PROMPT.length)))
+                                focusRequest++
+                            },
+                            onDigest = onOpenDigest,
+                            // The event by its time only (its title may come from someone else's invitation).
+                            onEvent = { item ->
+                                if (!vm.startCardPrompt(tr("Show my ${item.time} event today as a card", "오늘 ${item.time} 일정 카드로 보여줘", "把今天的 ${item.time} 日程做成卡片给我看"))) {
+                                    Toast.makeText(context, tr("You can do that when the current task finishes", "지금 작업이 끝나면 할 수 있어요"), Toast.LENGTH_SHORT).show()
+                                }
+                            },
+                        ),
+                        nudgeLog = nudgeLog,
+                        onNudgeAction = { sent, action -> runNudgeAction(context, sent.dedupeKey, action) { vm.startCardPrompt(it) } },
+                        onNudgeClose = { proactive.ignored(it.dedupeKey) },
+                    )
+                }
             } else {
                 MessageList(
                     if (progress) FoldLayoutPolicy.latestExchange(messages) else messages,
                     live, streaming, liveSteps, listState, Modifier.fillMaxSize(),
-                    liveSearches = liveSearches,
+                    liveWebSearch = liveWebSearch,
                     memoryIds = memoryIds,
                     onForgetMemory = onForgetMemory,
                     memoryTexts = memoryTexts,
@@ -263,6 +281,7 @@ fun ChatScreen(
             }
         }
 
+        if (fullEditor) return@Column
         Column(
             Modifier
                 .fillMaxWidth()

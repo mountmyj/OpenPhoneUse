@@ -34,13 +34,16 @@ import java.util.concurrent.atomic.AtomicInteger
  * An OpenAI-compatible Chat Completions backend: xAI (Grok), Google AI Studio (Gemini) and any server the user
  * enters ([com.phoneuse.app.AuthMode.COMPATIBLE]); a blank API key sends no Authorization header (local servers).
  * Streams text, function tools and images; no hosted web search ([ModelOptions.webSearch] and [ModelOptions.fast]
- * are ignored). Gemini's thought signatures ride on each call's [InputItem.FunctionCall.extra].
+ * are ignored). Gemini's thought signatures ride on each call's [InputItem.FunctionCall.extra]. A server on
+ * opencode.ai also gets the per-conversation `x-opencode-session` its Go and Zen gateways require ([OpenCodeGateway]).
  */
 class ChatCompletionsClient(
     private val endpoint: Endpoint,
     private val apiKey: String,
     private val options: ModelOptions,
     private val http: OkHttpClient,
+    /** The conversation's `x-opencode-session`; null = not an OpenCode gateway, or no id to send. */
+    private val session: String? = OpenCodeGateway.sessionId(endpoint.baseUrl, options.promptCacheKey),
 ) : ModelClient {
 
     /** [baseUrl] ends with a slash; `chat/completions` and `models` are relative to it. */
@@ -198,7 +201,11 @@ class ChatCompletionsClient(
     private suspend fun send(body: String, onTextDelta: (String) -> Unit): ModelTurn {
         val request = Request.Builder()
             .url(endpoint.baseUrl + "chat/completions")
-            .apply { if (apiKey.isNotBlank()) header("Authorization", "Bearer $apiKey") }
+            .apply {
+                if (apiKey.isNotBlank()) header("Authorization", "Bearer $apiKey")
+                // Without it OpenCode's gateways refuse the request (400), whatever the key or the model.
+                session?.let { header("x-opencode-session", it) }
+            }
             .post(body.toRequestBody(JSON_MEDIA_TYPE))
             .build()
         try {

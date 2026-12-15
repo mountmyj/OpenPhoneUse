@@ -138,6 +138,15 @@ class RouteRecorderTest {
     }
 
     // Labels with digits are counts, times, prices or numbers: they change, and some are personal.
+    // Replay finds a label ignoring case and spaces, so a label is only kept when no other matches it that way (#63).
+    @Test fun aLabelThatMatchesAnotherIgnoringCaseAndSpacesMeansNoRoute() {
+        val names = screen("Ann A", "Anna")
+        val r = RouteRecorder()
+        searchRun(r)
+        r.step(call("tap", """{"index":${indexOf(names, "Anna")}}"""), names, "OK")
+        assertNull(r.route())
+    }
+
     @Test fun aLabelWithDigitsMeansNoRoute() {
         val counted = screen("알림 3", "검색")
         val r = RouteRecorder()

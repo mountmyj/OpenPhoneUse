@@ -51,7 +51,7 @@ class NudgePrefs(context: Context) {
 
 /** "07:30" ↔ LocalTime. */
 object NudgeTimes {
-    fun format(t: LocalTime): String = "%02d:%02d".format(t.hour, t.minute)
+    fun format(t: LocalTime): String = String.format(java.util.Locale.ROOT, "%02d:%02d", t.hour, t.minute)
 
     fun parse(s: String?): LocalTime? = s?.split(":")?.takeIf { it.size == 2 }?.let { (h, m) ->
         runCatching { LocalTime.of(h.trim().toInt(), m.trim().toInt()) }.getOrNull()

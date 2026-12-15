@@ -105,6 +105,29 @@ class RoutineJsonTest {
         error("""{"title":"t","trigger":{"type":"time","hour":7,"minute":0},"conditions":{"time_from":"25:00"},$ask}""")
     }
 
+    // A time window is stored in ASCII digits whatever the phone's language, so it reads back (#62).
+    @Test
+    fun aTimeWindowIsStoredInAsciiDigitsUnderAnArabicLocale() {
+        val before = java.util.Locale.getDefault()
+        try {
+            java.util.Locale.setDefault(java.util.Locale.forLanguageTag("ar-EG"))
+            assertEquals("09:00", RoutineJson.clockText(LocalTime.of(9, 0)))
+        } finally {
+            java.util.Locale.setDefault(before)
+        }
+    }
+
+    // Routines saved before that fix hold Arabic-Indic digits: they still read, not vanish (#62).
+    @Test
+    fun aTimeWindowSavedInArabicIndicDigitsStillReads() {
+        val r = ok(
+            """{"title":"t","trigger":{"type":"time","hour":7,"minute":0},"conditions":{"time_from":"٠٩:٠٠","time_to":"١٨:٠٠"},$ask}""",
+            fromModel = false,
+        )
+        assertEquals(LocalTime.of(9, 0), r.conditions.timeFrom)
+        assertEquals(LocalTime.of(18, 0), r.conditions.timeTo)
+    }
+
     @Test
     fun modelCannotSkipSendConfirmation() {
         val r = ok(

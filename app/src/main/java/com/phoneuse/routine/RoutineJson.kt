@@ -16,6 +16,7 @@ import kotlinx.serialization.json.longOrNull
 import kotlinx.serialization.json.put
 import java.time.DayOfWeek
 import java.time.LocalTime
+import java.util.Locale
 
 sealed interface RoutineParse {
     data class Ok(val routine: Routine) : RoutineParse
@@ -193,7 +194,9 @@ object RoutineJson {
     }
 
     private fun clock(s: String, what: String): LocalTime {
-        val m = CLOCK.matchEntire(s.trim()) ?: throw Bad(tr("$what must be HH:mm ($s)", "${what}는 HH:mm이어야 해요 ($s)"))
+        // Routines saved under an Arabic or Persian locale before #62 hold that script's digits: read them as ASCII.
+        val ascii = s.trim().map { c -> if (c.isDigit()) '0' + Character.digit(c, 10) else c }.joinToString("")
+        val m = CLOCK.matchEntire(ascii) ?: throw Bad(tr("$what must be HH:mm ($s)", "${what}는 HH:mm이어야 해요 ($s)"))
         return LocalTime.of(m.groupValues[1].toInt(), m.groupValues[2].toInt())
     }
 
@@ -291,7 +294,8 @@ object RoutineJson {
         for (d in days.sorted()) add(JsonPrimitive(DAYS.entries.first { it.value == d }.key))
     }
 
-    fun clockText(t: LocalTime) = "%02d:%02d".format(t.hour, t.minute)
+    /** HH:mm in ASCII digits whatever the locale: it is stored, and read back by [clock] (#62). */
+    fun clockText(t: LocalTime) = String.format(Locale.ROOT, "%02d:%02d", t.hour, t.minute)
 
     // ---- field access ---------------------------------------------------------------------------
 

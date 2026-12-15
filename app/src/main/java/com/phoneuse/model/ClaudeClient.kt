@@ -97,7 +97,7 @@ class ClaudeClient(
             a.usage.inputTokens + b.usage.inputTokens, a.usage.outputTokens + b.usage.outputTokens,
             a.usage.cachedTokens + b.usage.cachedTokens,
         )
-        return a.copy(text = text, calls = a.calls + b.calls, usage = usage, citations = (a.citations + b.citations).distinctBy { it.url })
+        return a.copy(text = text, calls = a.calls + b.calls, usage = usage, citations = (a.citations + b.citations).withUniqueUrls())
     }
 
     private fun finish(turn: ModelTurn, content: JsonArray): ModelTurn {
@@ -107,7 +107,42 @@ class ClaudeClient(
             put("type", TURN_TYPE)
             put("content", content)
         }
-        return turn.copy(reasoning = if (turn.calls.isEmpty()) emptyList() else listOf(InputItem.Reasoning(raw)))
+        val searches = webSearches(content)
+        return turn.copy(
+            reasoning = if (turn.calls.isEmpty()) emptyList() else listOf(InputItem.Reasoning(raw)),
+            searches = searches.calls,
+            deferredSearchResults = searches.deferredResults,
+        )
+    }
+
+    internal data class SearchRecords(val calls: List<WebSearchCall>, val deferredResults: Map<String, List<Citation>>)
+
+    /** Claude can return a server tool's result in the response after a client tool runs. */
+    internal fun webSearches(content: JsonArray): SearchRecords {
+        val searches = mutableListOf<WebSearchCall>()
+        val results = mutableMapOf<String, MutableList<Citation>>()
+        for (element in content) {
+            val block = element as? JsonObject ?: continue
+            when (block.string("type")) {
+                "server_tool_use" -> if (block.string("name") == "web_search") {
+                    val query = (block["input"] as? JsonObject)?.string("query")?.trim()?.takeIf(String::isNotEmpty)
+                    searches += WebSearchCall(block.string("id"), listOfNotNull(query))
+                }
+                "web_search_tool_result" -> {
+                    val id = block.string("tool_use_id") ?: continue
+                    val pages = block["content"] as? JsonArray ?: continue
+                    for (element in pages) {
+                        val page = element as? JsonObject ?: continue
+                        if (page.string("type") != "web_search_result") continue
+                        WebSearch.link(page)?.let { results.getOrPut(id) { mutableListOf() }.add(it) }
+                    }
+                }
+            }
+        }
+        val calls = searches.map { call ->
+            call.copy(sources = call.id?.let(results::remove).orEmpty().withUniqueUrls())
+        }
+        return SearchRecords(calls, results.mapValues { (_, pages) -> pages.withUniqueUrls() })
     }
 
     // ---- request ---------------------------------------------------------------------------------------------
@@ -350,7 +385,7 @@ class ClaudeClient(
         val text = StringBuilder()
         var hasText = false
         val calls = ArrayList<InputItem.FunctionCall>()
-        val cited = LinkedHashMap<String, Citation>()
+        val cited = mutableListOf<Citation>()
         for (element in (message["content"] as? JsonArray).orEmpty()) {
             val block = element as? JsonObject ?: continue
             when (block.string("type")) {
@@ -359,9 +394,7 @@ class ClaudeClient(
                     for (c in (block["citations"] as? JsonArray).orEmpty()) {
                         val citation = c as? JsonObject ?: continue
                         if (citation.string("type") != "web_search_result_location") continue
-                        val url = citation.string("url")?.trim() ?: continue
-                        if (!url.startsWith("https://") && !url.startsWith("http://")) continue
-                        cited.getOrPut(url) { Citation(citation.string("title")?.trim()?.takeIf(String::isNotEmpty) ?: url, url) }
+                        WebSearch.link(citation)?.let(cited::add)
                     }
                 }
                 "tool_use" -> calls += InputItem.FunctionCall(
@@ -384,7 +417,7 @@ class ClaudeClient(
             val reply = if (hasText) text.toString() else tr("Claude declined this request.", "Claude가 이 요청을 거절했어요.")
             return ModelTurn(reply, emptyList(), usage) to stop
         }
-        return ModelTurn(if (hasText) text.toString() else null, calls, usage, cited.values.toList()) to stop
+        return ModelTurn(if (hasText) text.toString() else null, calls, usage, cited.withUniqueUrls()) to stop
     }
 
     private fun toModelException(e: Throwable): ModelException {

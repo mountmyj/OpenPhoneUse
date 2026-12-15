@@ -1578,19 +1578,27 @@ class ToolExecutor(
          * The element labelled [label] on [screen]: an exact label (ignoring case and spacing) before one that
          * contains it, an actionable element before plain text, the first in reading order. Null if none.
          */
+        /**
+         * [exact] is a replay's search: the label must match one element only, compared as [labelKey] compares, or
+         * nothing is found, so a replay stops rather than tap a look-alike ("Ann A" for "Anna", #63).
+         */
         fun findLabel(label: String, screen: CompressedScreen, exact: Boolean = false): Int? {
-            val want = squash(label)
+            val want = labelKey(label)
             if (want.isEmpty()) return null
-            val hits = screen.fullLabels.entries.filter { if (exact) squash(it.value) == want else squash(it.value).contains(want) }
+            val hits = screen.fullLabels.entries.filter { if (exact) labelKey(it.value) == want else labelKey(it.value).contains(want) }
+            if (exact && hits.size != 1) return null
             return hits.sortedWith(
                 compareBy<Map.Entry<Int, String>>(
-                    { squash(it.value) != want },
+                    { labelKey(it.value) != want },
                     { screen.elements[it.key]?.isActionable != true },
                 ),
             ).firstOrNull()?.key
         }
 
-        private fun squash(t: String) = t.lowercase().replace(Regex("\\s+"), "")
+        /** How labels are compared when a step finds one by name: case and spaces ignored. A route's labels use it too. */
+        fun labelKey(t: String) = t.lowercase().replace(SPACES, "")
+
+        private val SPACES = Regex("\\s+")
 
         /** The first line of a step's result when the screen did not change; %s is the usual line ("OK"). */
         private const val NO_CHANGE_HEAD = "%s (no visible change)"

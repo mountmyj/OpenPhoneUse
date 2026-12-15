@@ -4,12 +4,14 @@ import com.phoneuse.app.RunSteps
 import com.phoneuse.chat.StepLog
 import com.phoneuse.chat.StepsCodec
 import com.phoneuse.i18n.Lang
+import com.phoneuse.model.Citation
 import com.phoneuse.model.InputItem
 import com.phoneuse.model.ModelClient
 import com.phoneuse.model.ModelException
 import com.phoneuse.model.ModelTurn
 import com.phoneuse.model.ToolSpec
 import com.phoneuse.model.Usage
+import com.phoneuse.model.WebSearchCall
 import com.phoneuse.phone.ControlsTool
 import com.phoneuse.phone.FakeControls
 import com.phoneuse.risk.RiskCategory
@@ -725,6 +727,9 @@ class AgentLoopTest {
     }
 
     @Test fun webSearchesAndCitationsBecomeEvents() = runTest {
+        val live = WebSearchCall("ws_1", listOf("전시"))
+        val source = Citation("A", "https://a.example")
+        val complete = listOf(live.copy(sources = listOf(source)), WebSearchCall("ws_2", listOf("시간")))
         val model = object : ModelClient {
             override suspend fun next(instructions: String, input: List<InputItem>, tools: List<ToolSpec>, onTextDelta: (String) -> Unit) =
                 error("the loop should report searches")
@@ -734,24 +739,52 @@ class AgentLoopTest {
                 input: List<InputItem>,
                 tools: List<ToolSpec>,
                 onTextDelta: (String) -> Unit,
-                onSearch: (com.phoneuse.model.WebSearchCall) -> Unit,
+                onSearch: (WebSearchCall) -> Unit,
             ): ModelTurn {
-                onSearch(com.phoneuse.model.WebSearchCall("ws_1", listOf("전시")))
+                onSearch(live)
                 onTextDelta("답")
-                return ModelTurn("답", emptyList(), null, listOf(com.phoneuse.model.Citation("A", "https://a.example")))
+                return ModelTurn("답", emptyList(), null, listOf(source), searches = complete)
             }
         }
         val events = rig(model).loop.run(emptyList(), "t", observeFirst = false).toList()
         assertEquals(
             listOf(
                 AgentEvent.Thinking,
-                AgentEvent.Searching(listOf("전시"), "ws_1"),
+                AgentEvent.Searching(live),
                 AgentEvent.TextDelta("답"),
-                AgentEvent.Sources(listOf(com.phoneuse.model.Citation("A", "https://a.example"))),
+                AgentEvent.Sources(listOf(source), complete),
                 AgentEvent.Finished("답"),
             ),
             events,
         )
+    }
+
+    @Test fun deferredSearchResultsReachTheRunnerEvenWhenThatTurnHasNoCitationsOrSearches() = runTest {
+        val search = WebSearchCall("srvtoolu_1", listOf("museum hours"))
+        val results = mapOf("srvtoolu_1" to listOf(Citation("Hours", "https://museum.example/hours")))
+        val model = FakeModelClient(listOf(
+            turn(call("recall", """{"query":"museum"}""")).copy(searches = listOf(search)),
+            turn(text = "Done").copy(deferredSearchResults = results),
+        ))
+        val events = rig(model).loop.run(emptyList(), "Check the museum hours and my notes", false).toList()
+        assertEquals(listOf(
+            AgentEvent.Sources(emptyList(), listOf(search)),
+            AgentEvent.Sources(emptyList(), deferredSearchResults = results),
+        ), events.filterIsInstance<AgentEvent.Sources>())
+    }
+
+    @Test fun searchesOrResultsThatArriveOnlyWithTheCompletedTurnMarkTheRunAsThirdParty() = runTest {
+        // A streamed search marks the run when it is reported; these come with the turn itself.
+        suspend fun marked(answer: ModelTurn): Boolean {
+            val executor = ToolExecutor(FakeDeviceController(listOf(snap)), FakeUserGate())
+            AgentLoop(FakeModelClient(listOf(answer)), executor, SteeringQueue()).run(emptyList(), "t", observeFirst = false).toList()
+            return executor.thirdPartySeen
+        }
+        val search = WebSearchCall("srvtoolu_1", listOf("museum hours"))
+        val results = mapOf("srvtoolu_1" to listOf(Citation("Hours", "https://museum.example/hours")))
+        assertFalse(marked(turn(text = "Done")))
+        assertTrue(marked(turn(text = "Done").copy(searches = listOf(search))))
+        assertTrue(marked(turn(text = "Done").copy(deferredSearchResults = results)))
     }
 
     @Test fun retryAfterSearchResetsTheTurn() = runTest {
@@ -776,8 +809,45 @@ class AgentLoopTest {
         val events = rig(model).loop.run(emptyList(), "t", observeFirst = false).toList()
         val searchAndReset = events.filter { it is AgentEvent.Searching || it == AgentEvent.TextReset }
         assertEquals(
-            listOf(AgentEvent.Searching(listOf("q"), "ws_1"), AgentEvent.TextReset, AgentEvent.Searching(listOf("q"), "ws_2")),
+            listOf(AgentEvent.Searching(WebSearchCall("ws_1", listOf("q"))), AgentEvent.TextReset, AgentEvent.Searching(WebSearchCall("ws_2", listOf("q")))),
             searchAndReset,
+        )
+    }
+
+    @Test fun overflowRetryAfterSearchResetsTheTurn() = runTest {
+        val thought = InputItem.Reasoning(JsonObject(mapOf("encrypted_content" to kotlinx.serialization.json.JsonPrimitive("r"))))
+        var n = 0
+        val model = object : ModelClient {
+            override suspend fun next(instructions: String, input: List<InputItem>, tools: List<ToolSpec>, onTextDelta: (String) -> Unit) =
+                error("unused")
+
+            override suspend fun next(
+                instructions: String,
+                input: List<InputItem>,
+                tools: List<ToolSpec>,
+                onTextDelta: (String) -> Unit,
+                onSearch: (WebSearchCall) -> Unit,
+            ): ModelTurn {
+                n++
+                // Three steps first, so the overflow retry has older reasoning to cut.
+                if (n <= 3) return ModelTurn(null, listOf(call("list_apps")), null, reasoning = listOf(thought))
+                onTextDelta("답")
+                onSearch(WebSearchCall("ws_$n", listOf("q")))
+                if (n == 4) {
+                    delay(1) // a real stream fails after its first events have been shown
+                    throw ModelException(400, """{"error":{"code":"context_length_exceeded","message":"too long"}}""", code = "context_length_exceeded")
+                }
+                return ModelTurn("답", emptyList(), null)
+            }
+        }
+        val events = rig(model).loop.run(emptyList(), "t", observeFirst = false).toList()
+        assertEquals(AgentEvent.Finished("답"), events.last())
+        assertEquals(
+            listOf(
+                AgentEvent.TextDelta("답"), AgentEvent.Searching(WebSearchCall("ws_4", listOf("q"))), AgentEvent.TextReset,
+                AgentEvent.TextDelta("답"), AgentEvent.Searching(WebSearchCall("ws_5", listOf("q"))),
+            ),
+            events.filter { it is AgentEvent.TextDelta || it is AgentEvent.Searching || it == AgentEvent.TextReset },
         )
     }
 

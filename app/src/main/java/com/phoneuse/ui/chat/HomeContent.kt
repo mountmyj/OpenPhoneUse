@@ -1,5 +1,6 @@
 package com.phoneuse.ui.chat
 
+import androidx.activity.compose.BackHandler
 import com.phoneuse.i18n.tr
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -24,6 +25,9 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
@@ -42,9 +46,12 @@ import com.phoneuse.proactive.NudgeAction
 import com.phoneuse.proactive.NudgeLog
 import com.phoneuse.proactive.SentNudge
 import com.phoneuse.today.TodayTile
+import com.phoneuse.today.TodayKind
+import com.phoneuse.today.TodayLayout
 import com.phoneuse.ui.home.NudgeCards
 import com.phoneuse.ui.theme.MonoStyle
 import com.phoneuse.ui.theme.PuIcons
+import com.phoneuse.ui.theme.PuButton
 import com.phoneuse.ui.theme.pu
 import kotlinx.coroutines.delay
 import java.time.ZoneId
@@ -73,15 +80,20 @@ private val WIDE_HOME = 520.dp
 
 /**
  * Board Main (and UnfoldedHome when wide): date line, title, the nudge cards, the "오늘 챙길 것" tiles, 바로 해보기, and
- * the latest conversation. Without nudges and tiles it is the plain home.
+ * the latest conversation.
  */
 @Composable
 fun HomeContent(
+    savedLayout: TodayLayout?,
+    layoutReady: Boolean,
+    onLayoutChange: (TodayLayout, (TodayLayout) -> TodayLayout) -> Unit,
+    editing: Boolean,
+    onEditingChange: (Boolean) -> Unit,
     latest: Conversation?,
     onQuickAction: (QuickAction) -> Unit,
     onContinue: (Long) -> Unit,
     modifier: Modifier = Modifier,
-    /** TodaySummary's tiles; empty draws none. */
+    /** Live content for the tiles in the layout. Placed tiles can also display an empty state. */
     tiles: List<TodayTile> = emptyList(),
     tileActions: TodayTileActions = TodayTileActions(),
     /** The nudge log ("알아서 챙기기"); the pending, unexpired ones show as cards above the tiles. */
@@ -91,6 +103,20 @@ fun HomeContent(
 ) {
     val c = pu
     val zone = remember { ZoneId.systemDefault() }
+    var picker by rememberSaveable { mutableStateOf(false) }
+    var selected by rememberSaveable { mutableStateOf<TodayKind?>(null) }
+    var revealKind by remember { mutableStateOf<TodayKind?>(null) }
+    fun edit(kind: TodayKind?) {
+        if (!layoutReady) return
+        selected = kind
+        onEditingChange(true)
+    }
+    fun done() {
+        selected = null
+        revealKind = null
+        onEditingChange(false)
+    }
+    BackHandler(enabled = editing && !picker, onBack = ::done)
     val now by produceState(System.currentTimeMillis()) {
         while (true) {
             value = System.currentTimeMillis()
@@ -99,65 +125,106 @@ fun HomeContent(
     }
     BoxWithConstraints(modifier) {
         val wide = maxWidth >= WIDE_HOME
-        Column(
-            Modifier
-                .fillMaxSize()
-                .verticalScroll(rememberScrollState())
-                .padding(start = 16.dp, end = 16.dp, top = 6.dp, bottom = 16.dp),
-            verticalArrangement = Arrangement.spacedBy(if (wide) 18.dp else 22.dp),
-        ) {
-            Column(Modifier.padding(horizontal = 4.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text(homeDateLine(now, zone), style = MonoStyle, fontSize = 12.5.sp, color = c.textSub)
-                Text(tr("Today", "오늘 챙길 것"), fontSize = 26.sp, lineHeight = 34.sp, fontWeight = FontWeight.Bold, letterSpacing = (-0.5).sp, color = c.text)
-            }
-
-            val nudges = remember(nudgeLog, now) { NudgeLog.active(nudgeLog, now) }
-            if (nudges.isNotEmpty()) NudgeCards(nudges, now, onNudgeAction, onNudgeClose)
-
-            if (tiles.isNotEmpty()) {
-                if (wide) TodayTilesWide(tiles, tileActions) else TodayTiles(tiles, tileActions)
-            }
-
-            if (wide) {
-                Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    for (qa in QUICK_ACTIONS) QuickTile(qa, Modifier.weight(1f).fillMaxHeight(), label = qa.short) { onQuickAction(qa) }
+        val initial = remember(wide) { TodayLayout.default(wide) }
+        val layout = savedLayout ?: initial
+        val scroll = rememberScrollState()
+        if (picker && layoutReady) {
+            TodayWidgetPicker(layout, onDismiss = { picker = false }) { kind, width ->
+                picker = false
+                if (layout.slots.none { it.kind == kind }) {
+                    onLayoutChange(initial) { current ->
+                        if (current.slots.any { it.kind == kind }) current else current.put(kind, width)
+                    }
                 }
-            } else {
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Text(tr("Try it now", "바로 해보기"), Modifier.padding(horizontal = 4.dp), fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold, color = c.textSub)
-                    for (row in QUICK_ACTIONS.chunked(3)) {
-                        Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            for (qa in row) QuickTile(qa, Modifier.weight(1f).fillMaxHeight()) { onQuickAction(qa) }
+                edit(kind)
+                revealKind = kind
+            }
+        }
+
+        // Keep the same board and scroll container under the finger as a hold enters editing.
+        Column(Modifier.fillMaxSize()) {
+            Column(
+                Modifier
+                    .weight(1f).fillMaxWidth()
+                    .verticalScroll(scroll)
+                    .padding(start = 16.dp, end = 16.dp, top = 6.dp, bottom = 16.dp),
+                verticalArrangement = Arrangement.spacedBy(if (wide) 18.dp else 22.dp),
+            ) content@{
+                TodayHomeHeader(
+                    date = homeDateLine(now, zone), editing = editing, ready = layoutReady,
+                    onEdit = { edit(null) }, onAdd = { picker = true },
+                )
+
+                val nudges = remember(nudgeLog, now) { NudgeLog.active(nudgeLog, now) }
+                if (nudges.isNotEmpty()) NudgeCards(nudges, now, onNudgeAction, onNudgeClose)
+
+                if (layoutReady && layout.slots.isEmpty() && !editing) {
+                    PuButton(tr("Add your first widget", "첫 위젯 추가"), { picker = true }, Modifier.fillMaxWidth())
+                } else if (layoutReady) {
+                    TodayWidgetBoard(
+                        tiles = tiles, actions = tileActions, layout = layout, scrollState = scroll,
+                        editing = editing, selected = selected,
+                        onSelect = { selected = it }, onStartEditing = ::edit,
+                        onPlace = { before, after ->
+                            onLayoutChange(initial) { it.applyPlacement(before, after) }
+                        },
+                        revealKind = revealKind, onRevealed = { revealKind = null },
+                    )
+                }
+
+                if (editing) return@content
+                if (wide) {
+                    Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        for (qa in QUICK_ACTIONS) QuickTile(qa, Modifier.weight(1f).fillMaxHeight(), label = qa.short) { onQuickAction(qa) }
+                    }
+                } else {
+                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Text(tr("Try it now", "바로 해보기"), Modifier.padding(horizontal = 4.dp), fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold, color = c.textSub)
+                        for (row in QUICK_ACTIONS.chunked(3)) {
+                            Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                for (qa in row) QuickTile(qa, Modifier.weight(1f).fillMaxHeight()) { onQuickAction(qa) }
+                            }
+                        }
+                    }
+                }
+
+                if (latest != null) {
+                    Column {
+                        Box(Modifier.fillMaxWidth().height(1.dp).background(c.line))
+                        Row(
+                            Modifier
+                                .fillMaxWidth()
+                                .height(48.dp)
+                                .clickable(role = Role.Button) { onContinue(latest.id) }
+                                .padding(horizontal = 16.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(
+                                buildAnnotatedString {
+                                    withStyle(androidx.compose.ui.text.SpanStyle(color = c.textSub)) { append(tr("Continue · ", "이어서 · ")) }
+                                    append(latest.title.ifBlank { tr("New chat", "새 대화") })
+                                },
+                                Modifier.weight(1f),
+                                fontSize = 14.sp,
+                                color = c.text,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            Text(relativeDay(latest.updatedAt, now, zone), style = MonoStyle, fontSize = 12.5.sp, color = c.textSub)
                         }
                     }
                 }
             }
-
-            if (latest != null) {
-                Column {
-                    Box(Modifier.fillMaxWidth().height(1.dp).background(c.line))
-                    Row(
-                        Modifier
-                            .fillMaxWidth()
-                            .height(48.dp)
-                            .clickable(role = Role.Button) { onContinue(latest.id) }
-                            .padding(horizontal = 16.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Text(
-                            buildAnnotatedString {
-                                withStyle(androidx.compose.ui.text.SpanStyle(color = c.textSub)) { append(tr("Continue · ", "이어서 · ")) }
-                                append(latest.title.ifBlank { tr("New chat", "새 대화") })
-                            },
-                            Modifier.weight(1f),
-                            fontSize = 14.sp,
-                            color = c.text,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                        Text(relativeDay(latest.updatedAt, now, zone), style = MonoStyle, fontSize = 12.5.sp, color = c.textSub)
-                    }
-                }
+            if (editing && layoutReady) {
+                TodayEditorFooter(
+                    selected = selected,
+                    onRemove = { kind ->
+                        onLayoutChange(initial) { it.remove(kind) }
+                        selected = null
+                    },
+                    onAdd = { picker = true },
+                    onDone = ::done,
+                )
             }
         }
     }

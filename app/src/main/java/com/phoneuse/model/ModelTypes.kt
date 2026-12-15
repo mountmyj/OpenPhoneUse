@@ -53,6 +53,10 @@ data class ModelTurn(
     val firstOutputMs: Long? = null,
     /** This turn's reasoning items, to put back in the input before its calls on the next step. */
     val reasoning: List<InputItem.Reasoning> = emptyList(),
+    /** This turn's hosted web tool calls, including page reads and details supplied only at completion. */
+    val searches: List<WebSearchCall> = emptyList(),
+    /** Search results returned in a later turn, keyed by the original provider tool call ID. */
+    val deferredSearchResults: Map<String, List<Citation>> = emptyMap(),
 )
 
 /** What kind of failure the client itself made (its message is English detail); ModelRetry words it in the app language. */

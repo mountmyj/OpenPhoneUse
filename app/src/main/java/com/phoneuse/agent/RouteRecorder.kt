@@ -103,7 +103,9 @@ class RouteRecorder {
         val node = screen.elements[index]
         val label = if (node?.editable == true) node.hint?.trim() else screen.fullLabels[index]?.trim()
         if (label.isNullOrEmpty()) return null
-        if (screen.fullLabels.values.count { it.trim() == label } != 1) return null
+        // Unique as a replay compares labels (ToolExecutor.labelKey), not only as written (#63).
+        val key = ToolExecutor.labelKey(label)
+        if (screen.fullLabels.values.count { ToolExecutor.labelKey(it) == key } != 1) return null
         return label
     }
 

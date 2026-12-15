@@ -63,6 +63,7 @@ import com.phoneuse.chat.RunCheckpoint
 import com.phoneuse.app.ModelProviders
 import com.phoneuse.app.ReasoningEffort
 import com.phoneuse.app.SettingsStore
+import com.phoneuse.today.TodayLayout
 import com.phoneuse.app.ThemeMode
 import com.phoneuse.ui.chat.ChatPaneLayout
 import com.phoneuse.ui.chat.ChatPaneState
@@ -310,6 +311,14 @@ private fun AppRoot(
     val settings = AppGraph.settings
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
+    var todayLayout by remember(settings) { mutableStateOf<TodayLayout?>(null) }
+    var todayLayoutReady by remember(settings) { mutableStateOf(false) }
+    LaunchedEffect(settings) {
+        settings.todayLayout.collect {
+            todayLayout = it
+            todayLayoutReady = true
+        }
+    }
     // Memory actions from the UI: a failure (disk full, locked DB) shows a toast instead of crashing the app.
     fun memoryAction(block: suspend () -> Unit) {
         scope.launch {
@@ -596,11 +605,30 @@ private fun AppRoot(
     }
     // The picker and import scope survive even when a fold layout temporarily has no chat pane.
     val attach = rememberAttachActions(vm, chatPaneState)
+    // New chat can start on Today itself, where the conversation id is already null.
+    var homeSession by rememberSaveable { mutableIntStateOf(0) }
+    fun newChat() {
+        homeSession++
+        vm.newChat()
+    }
     val chatPane = remember(vm, attach) {
         movableContentOf { showMenu: Boolean, modifier: Modifier, layout: ChatPaneLayout, composer: Pair<Long?, ConversationDraft> ->
             val (owner, ownerDraft) = composer
             ChatScreen(
                 vm = vm,
+                homeSession = homeSession,
+                onNewChat = ::newChat,
+                todayLayout = todayLayout,
+                todayLayoutReady = todayLayoutReady,
+                onChangeTodayLayout = { initial, change ->
+                    scope.launch {
+                        try {
+                            settings.updateTodayLayout(initial, change)
+                        } catch (_: java.io.IOException) {
+                            Toast.makeText(context, tr("Couldn't save the Today layout", "오늘 화면 배치를 저장하지 못했어요"), Toast.LENGTH_SHORT).show()
+                        }
+                    }
+                },
                 current = owner,
                 attach = attach,
                 model = model,
@@ -672,7 +700,7 @@ private fun AppRoot(
             current = current,
             accountLine = account.summary,
             onNewChat = {
-                vm.newChat()
+                newChat()
                 scope.launch { drawerState.close() }
             },
             onSelect = {
