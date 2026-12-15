@@ -24,6 +24,7 @@ import com.phoneuse.service.PhoneUseAccessibilityService
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.withContext
@@ -46,6 +47,12 @@ internal class OverlaySession(private val onStop: () -> Unit, private val onStee
 
     @Volatile
     private var overlayGate: OverlayUserGate? = null
+
+    /**
+     * The dock's "전권 실행" switch for this run (see OverlayManager.fullControl). Arming it passes every risk
+     * confirmation from then on, including a card already waiting; a new run gets a fresh, off flow.
+     */
+    val fullControl = MutableStateFlow(false)
 
     val active: Boolean get() = overlay != null
 
@@ -97,6 +104,7 @@ internal class OverlaySession(private val onStop: () -> Unit, private val onStee
         overlayGate = OverlayUserGate(manager)
         manager.onStop = onStop
         manager.onSteer = onSteer
+        manager.fullControl = fullControl
         manager.state.value = AgentUiState(AgentPhase.THINKING, listOf(firstLine), null)
         manager.setBlocking(true)
         return try {

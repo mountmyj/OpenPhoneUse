@@ -2,7 +2,9 @@
 
 All notable changes to OpenPhoneUse are listed here, newest first. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The Android package id is `com.phoneuse`.
 
-## [Unreleased]
+## [0.0.12] - 2026-12-15
+
+Chinese-improved build: signed release of the localized fork (see README).
 
 - **Chinese main screens**: the home screen, chat, composer, drawer, message list and step cards, result cards, the control overlay, notifications, the failure card and the resume banner are now in Simplified Chinese, values included (a count or a time uses a Chinese template, not the English one). The Docs screen from the previous item is translated too.
 

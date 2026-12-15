@@ -83,11 +83,12 @@ class OverlayManager(private val service: PhoneUseAccessibilityService) : Overla
     private var shown = false
     private var blocking = true
     private var inputFocusable = false
-    /** The one-tap grant panel is open in the dock: the user is interacting with the overlay. */
-    private var grantPanelOpen = false
-    /** Touch blocking to restore when the grant panel closes (Shizuku and system dialogs need the screen). */
-    private var blockingBeforeGrant = true
-    /** True while the user is typing a steering instruction or using the grant panel. */
+    /**
+     * This run's "전권 실행" switch, owned by the run's OverlaySession: the dock flips it, the tool gate reads it
+     * (see AgentRunner/ToolExecutor). A new run gets a new flow, so it always starts off.
+     */
+    var fullControl: MutableStateFlow<Boolean> = MutableStateFlow(false)
+    /** True while the user is typing a steering instruction. */
     private val userBusy = MutableStateFlow(false)
     private var handoffId: Long? = null
     private var handoffAtBottom = false
@@ -167,6 +168,7 @@ class OverlayManager(private val service: PhoneUseAccessibilityService) : Overla
         val dockView = composeView {
             val s by state.collectAsState()
             val clears by focusClears.collectAsState()
+            val armed by fullControl.collectAsState()
             val handoff = s.card as? DockCard.HandOff
             SideEffect { setHandoff(handoff?.id) }
             DockContent(
@@ -183,7 +185,8 @@ class OverlayManager(private val service: PhoneUseAccessibilityService) : Overla
                 onCardResult = { id, result -> onCardResult(id, result) },
                 onInputFocus = { setInputFocusable(it) },
                 onVoice = { startVoice(draft::appendSpeech) },
-                onGrantPanel = { setGrantPanel(it) },
+                fullControl = armed,
+                onFullControl = { fullControl.value = !fullControl.value },
                 onMoveHandoff = {
                     if (handoff != null && state.value.card == handoff) moveHandoff()
                 },
@@ -216,7 +219,6 @@ class OverlayManager(private val service: PhoneUseAccessibilityService) : Overla
         borderParams = null
         dockParams = null
         inputFocusable = false
-        grantPanelOpen = false
         userBusy.value = false
         voiceRequest?.let(VoiceBridge::interrupt)
         voiceRequest = null
@@ -332,7 +334,7 @@ class OverlayManager(private val service: PhoneUseAccessibilityService) : Overla
         }
     }
 
-    /** Waits (at most [USER_BUSY_WAIT_MS]) while the user types or uses the grant panel. */
+    /** Waits (at most [USER_BUSY_WAIT_MS]) while the user types in the dock. */
     private suspend fun awaitUserIdle() {
         if (!userBusy.value) return
         withTimeoutOrNull(USER_BUSY_WAIT_MS) { userBusy.first { !it } }
@@ -340,24 +342,8 @@ class OverlayManager(private val service: PhoneUseAccessibilityService) : Overla
         if (userBusy.value) withContext(NonCancellableMain) { dropInputFocus() }
     }
 
-    /** The dock's one-tap grant panel opened or closed: pause agent actions while it is up. */
-    fun setGrantPanel(open: Boolean) = onMain {
-        if (grantPanelOpen == open) return@onMain
-        if (open) {
-            dropInputFocus()
-            // Shizuku's own screen and the permission dialog need touches: let them through, agent is paused.
-            blockingBeforeGrant = blocking
-            blocking = false
-        } else {
-            blocking = blockingBeforeGrant
-        }
-        grantPanelOpen = open
-        refreshBusy()
-        applyState()
-    }
-
     private fun refreshBusy() {
-        userBusy.value = inputFocusable || grantPanelOpen
+        userBusy.value = inputFocusable
     }
 
     /**
@@ -607,7 +593,7 @@ class OverlayManager(private val service: PhoneUseAccessibilityService) : Overla
         /** A run never holds the screen on longer than this, even if the overlay is never hidden. */
         const val TAG = "PhoneUse"
         const val APPLY_DELAY_MS = 32L
-        /** How long an agent action waits for the user to finish typing / close the grant panel. */
+        /** How long an agent action waits for the user to finish typing in the dock. */
         const val USER_BUSY_WAIT_MS = 120_000L
         /** The longest a gesture waits for the blocker to stop taking touches (a frame that never comes). */
         const val APPLIED_TIMEOUT_MS = 400L

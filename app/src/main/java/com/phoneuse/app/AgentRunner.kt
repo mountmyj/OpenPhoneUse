@@ -288,7 +288,7 @@ class AgentRunner(
         resume: RunCheckpoint? = null,
         /** Store [text] as a new user message; false re-runs the last request (the error card's Retry). */
         storeMessage: Boolean = true,
-        /** The user armed full control for this typed message (single task; see [AllowAllGate]). */
+        /** The user armed full control for this typed message, or later from the running dock (see [LiveFullControlGate]). */
         fullControl: Boolean = false,
     ): Boolean {
         if (source == Source.ASSIST && !PhoneUseAccessibilityService.connected.value) {
@@ -305,6 +305,8 @@ class AgentRunner(
             _currentTask.value = text.trim()
             _lastFailure.value = null
             val o = OverlaySession(onStop = { stop() }, onSteer = { steer(it) })
+            // The chat's switch and the dock's chip share one per-run flow, so either can turn it off again.
+            o.fullControl.value = fullControl
             overlay = o
             session = o
             // Lazy: the job is published before it can run, so stop() can never miss it.
@@ -667,7 +669,7 @@ class AgentRunner(
                     fixedSend = routine?.fixedSend,
                     appContext = context,
                     inlineRisk = settings.riskJudge.first(),
-                    fullControl = fullControl,
+                    fullControlLive = overlay.fullControl,
                 ).also {
                     // A suggestion's prompt came from screen text, so the run is third-party from its first step;
                     // so is a run with MCP tools, whose descriptions the server wrote (and may change any time).
@@ -678,7 +680,7 @@ class AgentRunner(
                 maxSteps = stepLimit,
                 // At the limit the run asks instead of failing; the same input and plan continue, so nothing is redone.
                 onLimitReached = { steps ->
-                    fullControl || gate.confirm(
+                    overlay.fullControl.value || gate.confirm(
                         RiskCategory.CHANGE,
                         tr("Continue after $steps steps?", "${steps}단계를 마쳤어요. 계속할까요?"),
                     )

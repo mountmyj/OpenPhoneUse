@@ -21,6 +21,7 @@ import com.phoneuse.screen.UiNode
 import com.phoneuse.service.PhoneUseAccessibilityService
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.Json
@@ -113,11 +114,11 @@ class ToolExecutor(
      */
     confirmSend: Boolean = true,
     /**
-     * The user armed full control for this typed task: every risk confirmation passes (see [AllowAllGate]).
-     * Memory consent, questions and password hand-offs still ask. Only AgentRunner passes this, and only for a
-     * message the user typed.
+     * The dock's "전권 실행" switch for this run: every risk confirmation passes while it is on, including a card
+     * already waiting (see [LiveFullControlGate]). Memory consent still asks, because it keeps the original [gate].
+     * Null keeps the plain [gate] (tests, and runs that never touch the device).
      */
-    private val fullControl: Boolean = false,
+    private val fullControlLive: StateFlow<Boolean>? = null,
     /** Settings "모델에 보내는 화면 내용: 글자만": false keeps screenshots out of the run (the screen tree still goes). */
     private val screenshots: Boolean = true,
     /**
@@ -136,10 +137,10 @@ class ToolExecutor(
     registry: (ToolDeps) -> List<ToolModule> = ToolRegistry::modules,
 ) {
     /**
-     * The gate every module calls. Full control turns every risk confirmation into a pass; questions and
-     * hand-offs still reach the user (see [AllowAllGate]).
+     * The gate every module calls. [LiveFullControlGate] lets the dock's switch turn every risk confirmation into
+     * a pass; questions and hand-offs still reach the user.
      */
-    private val callGate: UserGate = if (fullControl) AllowAllGate(gate) else gate
+    private val callGate: UserGate = fullControlLive?.let { LiveFullControlGate(gate, it) } ?: gate
 
     /**
      * The gate for every confirmation the setting may skip; send_sms keeps [callGate] (it always asks outside
@@ -148,7 +149,7 @@ class ToolExecutor(
      * notification, a mail). A routine run ignores the switch (its only skip is its own [fixedSend] match; the
      * runner also passes confirmSend for every routine).
      */
-    private val confirming: UserGate = if (fullControl) callGate else ConfirmPolicyGate(callGate) {
+    private val confirming: UserGate = ConfirmPolicyGate(callGate) {
         confirmSend || !trustUserAuthorized || historyTainted || runThirdParty || fixedSend != null
     }
     /** Third-party text entered this run itself (history aside). */

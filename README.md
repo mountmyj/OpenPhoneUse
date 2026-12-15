@@ -1,5 +1,23 @@
 <p align="center"><b>English</b> | <a href="README.ko.md">한국어</a> | <a href="README.ja.md">日本語</a> | <a href="README.zh-CN.md">简体中文</a></p>
 
+> ## 中文改进版 · 0.0.12（本仓库）
+>
+> 本仓库是 [`joungminsung/OpenPhoneUse`](https://github.com/joungminsung/OpenPhoneUse)（MIT）的**中文改进版**，不是上游官方发布。技术交接文档在本机 `智控机\项目总结-OpenPhoneUse.md`（不随仓库发布）。
+>
+> 主要改进：
+>
+> - **全中文界面**：首页、对话、输入区、抽屉、步骤卡、结果卡、失败卡、通知、恢复横幅
+> - **一键授权（Shizuku）**：无障碍、通知读取、电池例外、运行时权限一次写入
+> - **无障碍自动维持**：前台服务 + Shizuku 保持；被系统掐掉后自动恢复，任务断点续跑
+> - **步数上限与断点续跑**：上限可调，掉线/中断后可从断点继续
+> - **详细错误与诊断**：失败时给出具体原因和下一步
+> - **输入加速**：`fill_fields` 一次填多个字段、`type_text` 追加、剪贴板读写、App 内 Docs 存长文本
+> - **国内模型**：新增 Qwen (China) 预设（`dashscope.aliyuncs.com`）与代理设置
+> - **浮窗全权执行**：单次任务可跳过付款/发送/删除的确认卡（默认关，记忆写入仍确认）
+> - **对话管理**：重命名对话、清空全部对话、通知摘要单条删除与过期清理
+>
+> 签名 release：`v0.0.12`（`app-release.apk`，约 6.2 MB）。包名仍是 `com.phoneuse`，与上游 APK 无法共存；签名与 debug 不同，安装前需卸载旧 debug 包（`allowBackup=false`，会清空 App 内数据）。
+
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/media/brand/icon-512.png">

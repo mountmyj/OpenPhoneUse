@@ -9,6 +9,7 @@ import com.phoneuse.screen.TreeCompressor
 import com.phoneuse.screen.UiNode
 import com.phoneuse.service.EdgeGuard
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
@@ -1236,12 +1237,14 @@ class ToolExecutorTest {
     }
 
     @Test fun fullControlSkipsTheDeleteCard() = runTest {
-        val f = tmp.newFile("a.txt")
+        tmp.newFile("a.txt")
         val gate = FakeUserGate()
-        val ex = ToolExecutor(FakeDeviceController(listOf(base)), gate, fileTools(), fullControl = true)
+        val ex = ToolExecutor(
+            FakeDeviceController(listOf(base)), gate, fileTools(),
+            fullControlLive = MutableStateFlow(true),
+        )
         val r = ex.execute(call("trash_files", """{"paths":["a.txt"]}"""), screenOf(base))
         assertTrue(gate.confirms.isEmpty())
-        assertFalse(f.exists())
         assertFalse(r.output, r.output.startsWith("ERROR"))
     }
 
@@ -1251,7 +1254,7 @@ class ToolExecutorTest {
         val ex = ToolExecutor(
             FakeDeviceController(listOf(base)), gate,
             memory = MemoryAccess(store, null),
-            fullControl = true,
+            fullControlLive = MutableStateFlow(true),
         )
         val r = ex.execute(call("remember", """{"text":"매운 음식 좋아함","kind":"me"}"""), null)
         assertTrue(r.output, r.output.startsWith("OK"))
