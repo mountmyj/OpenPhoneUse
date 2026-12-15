@@ -2,9 +2,9 @@
 
 All notable changes to OpenPhoneUse are listed here, newest first. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The Android package id is `com.phoneuse`.
 
-## [Unreleased]
+## [0.0.13] - 2026-12-15
 
-Merged from `upstream/main` on 2026-12-15 (158 commits). Not in the published 0.0.12 APK.
+Merged `upstream/main` (158 commits) on top of 0.0.12: routes, web search with a sources sheet, the Today widget board, more OpenAI-compatible providers, and the fixes below. Chinese UI, the full-control gate, resume and the Docs screen are unchanged.
 
 - OpenCode Go and Zen work as an **Other (OpenAI-compatible)** server. A chat request now carries the per-conversation `x-opencode-session` header those gateways require, so it answers instead of failing with `400 MissingSessionID`.
 - Under an answer that used web search, a line such as "2 web searches 路 3 sources cited" counts the searches and the distinct pages the answer cited. Tap it to see each page's site and title under the queries that found it. Searches that repeat the same queries share a heading, with each page listed once under it. Pages no search is known to have found are listed under "Sources cited", and the other searches' queries follow. When the answer cites no page, the line shows only the search count, and tapping it shows the queries if the provider reported them. (#36)
