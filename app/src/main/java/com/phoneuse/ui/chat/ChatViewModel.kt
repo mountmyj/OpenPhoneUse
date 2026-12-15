@@ -432,9 +432,15 @@ class ChatViewModel(
         _current.value = id
     }
 
+    /** Renames a conversation; a blank title changes nothing. */
+    fun rename(id: Long, title: String) {
+        val t = title.trim()
+        if (t.isEmpty()) return
+        scope.launch { repo.rename(id, t) }
+    }
+
     /** Deletes a conversation; a run inside it is stopped, and the screen falls back to a new chat. */
-    fun delete(id: Long) {
-        if (runner.running.value && runner.activeConversation.value == id) runner.stop()
+    fun delete(id: Long) {        if (runner.running.value && runner.activeConversation.value == id) runner.stop()
         if (_current.value == id) newChat()
         attachmentDrafts.remove(id)
         scope.launch {

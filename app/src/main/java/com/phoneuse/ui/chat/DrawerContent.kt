@@ -25,6 +25,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
@@ -51,9 +52,11 @@ import com.phoneuse.ui.theme.PuIcons
 import com.phoneuse.ui.theme.pu
 import java.time.ZoneId
 
+private const val TITLE_MAX = 80
+
 /**
  * The Drawer board: app name + 새 대화, conversations grouped by day, settings with the sign-in line.
- * Long-press a conversation to delete it.
+ * Long-press a conversation to rename or delete it.
  */
 @Composable
 fun DrawerContent(
@@ -63,6 +66,7 @@ fun DrawerContent(
     onNewChat: () -> Unit,
     onSelect: (Long) -> Unit,
     onDelete: (Long) -> Unit,
+    onRename: (Long, String) -> Unit,
     onSettings: () -> Unit,
     modifier: Modifier = Modifier,
     /** The board's "루틴 n" tool button; [routinesOn] is how many are switched on. */
@@ -73,6 +77,9 @@ fun DrawerContent(
 ) {
     val c = pu
     var confirmDelete by remember { mutableStateOf<Conversation?>(null) }
+    var menuFor by remember { mutableStateOf<Conversation?>(null) }
+    var renaming by remember { mutableStateOf<Conversation?>(null) }
+    var renameText by remember { mutableStateOf("") }
     val now = remember(conversations) { System.currentTimeMillis() }
     val zone = remember { ZoneId.systemDefault() }
     val groups = remember(conversations, now) { groupConversations(conversations, now, zone) }
@@ -161,7 +168,7 @@ fun DrawerContent(
                             selected = conv.id == current,
                             time = conversationTime(conv.updatedAt, now, zone),
                             onClick = { onSelect(conv.id) },
-                            onLongClick = { confirmDelete = conv },
+                            onLongClick = { menuFor = conv },
                         )
                     }
                 }
@@ -200,6 +207,72 @@ fun DrawerContent(
                 confirmDelete = null
             },
             onDismiss = { confirmDelete = null },
+        )
+    }
+
+    menuFor?.let { conv ->
+        AlertDialog(
+            onDismissRequest = { menuFor = null },
+            containerColor = c.surface,
+            shape = RoundedCornerShape(22.dp),
+            title = { Text(conv.title.ifBlank { tr("New chat", "새 대화") }, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, color = c.text, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+            text = {
+                Column {
+                    Text(
+                        tr("Rename", "이름 바꾸기"),
+                        Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).clickable(role = Role.Button) {
+                            menuFor = null
+                            renameText = conv.title
+                            renaming = conv
+                        }.padding(horizontal = 10.dp, vertical = 14.dp),
+                        fontSize = 15.sp,
+                        color = c.text,
+                    )
+                    Text(
+                        tr("Delete", "삭제"),
+                        Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).clickable(role = Role.Button) {
+                            menuFor = null
+                            confirmDelete = conv
+                        }.padding(horizontal = 10.dp, vertical = 14.dp),
+                        fontSize = 15.sp,
+                        color = c.danger,
+                    )
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { menuFor = null }) { Text(tr("Cancel", "취소"), color = c.text, fontSize = 15.sp) }
+            },
+        )
+    }
+
+    renaming?.let { conv ->
+        AlertDialog(
+            onDismissRequest = { renaming = null },
+            containerColor = c.surface,
+            shape = RoundedCornerShape(22.dp),
+            title = { Text(tr("Rename chat", "대화 이름 바꾸기"), fontSize = 18.sp, fontWeight = FontWeight.Bold, color = c.text) },
+            text = {
+                BasicTextField(
+                    renameText,
+                    { renameText = it.take(TITLE_MAX) },
+                    singleLine = true,
+                    textStyle = androidx.compose.ui.text.TextStyle(fontFamily = com.phoneuse.ui.theme.PlexSans, fontSize = 15.sp, color = c.text),
+                    cursorBrush = androidx.compose.ui.graphics.SolidColor(c.accent),
+                    modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).border(1.dp, c.inputBorder, RoundedCornerShape(12.dp)).padding(horizontal = 12.dp, vertical = 12.dp),
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        onRename(conv.id, renameText.trim())
+                        renaming = null
+                    },
+                    enabled = renameText.isNotBlank(),
+                ) { Text(tr("Save", "저장"), color = if (renameText.isNotBlank()) c.accentText else c.textSub, fontWeight = FontWeight.SemiBold, fontSize = 15.sp) }
+            },
+            dismissButton = {
+                TextButton(onClick = { renaming = null }) { Text(tr("Cancel", "취소"), color = c.text, fontSize = 15.sp) }
+            },
         )
     }
 }

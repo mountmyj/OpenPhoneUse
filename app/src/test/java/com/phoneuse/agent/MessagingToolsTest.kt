@@ -261,7 +261,7 @@ class MessagingToolsTest {
         assertEquals(Confidence.GUESS, s.observe().first().single().confidence)
         gate.confirmResult = true
         run("send_sms", """{"to":"01012345678","body":"네 갈게요","user_authorized":true}""", next)
-        assertEquals(RiskCategory.SEND, gate.confirms.single().first)
+        assertEquals(RiskCategory.SEND, gate.confirms.last().first)
 
         // A new conversation is clean.
         val s2 = InMemoryMemoryStore()

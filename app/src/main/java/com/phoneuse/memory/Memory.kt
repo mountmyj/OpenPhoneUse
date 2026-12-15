@@ -79,6 +79,13 @@ interface MemoryStore {
      * another stored memory's, the two merge: this one is removed and the other kept. False if [id] is gone.
      */
     suspend fun update(id: Long, text: String, kind: MemoryKind): Boolean
+
+    /**
+     * [update] with dates: [date]/[due] replace the stored ones when not null, so an approved replacement of a
+     * similar memory keeps the details that came with it. Stores that ignore this fall back to [update].
+     */
+    suspend fun updateDetails(id: Long, text: String, kind: MemoryKind, date: String?, due: String?): Boolean =
+        update(id, text, kind)
     /** A GUESS the user said is right becomes SURE. */
     suspend fun confirm(id: Long): Boolean
     suspend fun delete(id: Long): Boolean

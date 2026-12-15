@@ -1,5 +1,6 @@
 package com.phoneuse.ui.chat
 
+import com.phoneuse.agent.MemoryModule
 import com.phoneuse.i18n.Lang
 import com.phoneuse.phone.AlarmTool
 import com.phoneuse.phone.CallTool
@@ -130,6 +131,16 @@ class ConfirmCopyTest {
 
         // Only the tool's own marked summary: the same words typed by anything else stay the plain card.
         assertEquals("변경 확인", confirmCopy(RiskCategory.CHANGE, "알람 설정: 07:00").kicker)
+    }
+
+    @Test
+    fun memoryCardShowsTheFactBeforeSavingIt() {
+        val c = confirmCopy(RiskCategory.CHANGE, MemoryModule.CONFIRM_PREFIX + "엄마 생신은 11월 20일")
+        assertEquals("기억 확인", c.kicker)
+        assertEquals("이 내용을 기억할까요?", c.question)
+        assertEquals(listOf("엄마 생신은 11월 20일"), c.details)
+        assertFalse(c.monoDetails)
+        assertEquals("저장", c.allowLabel)
     }
 
     @Test

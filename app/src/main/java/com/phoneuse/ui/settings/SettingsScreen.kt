@@ -170,6 +170,8 @@ fun SettingsScreen(
     onDeleteAll: suspend () -> String,
     onBack: () -> Unit,
     modifier: Modifier = Modifier,
+    /** Kept above this screen so returning from a sub-page does not jump back to the top. */
+    scrollState: androidx.compose.foundation.ScrollState = rememberScrollState(),
     /** Board Connectors; [connectorsSummary] is its sub line (what is connected). */
     onOpenConnectors: () -> Unit = {},
     connectorsSummary: String = "",
@@ -191,6 +193,7 @@ fun SettingsScreen(
     var deleteAllDialog by remember { mutableStateOf(false) }
     var styleDialog by remember { mutableStateOf(false) }
     var aboutDialog by remember { mutableStateOf(false) }
+    var oneTapDialog by remember { mutableStateOf(false) }
     var choice by rememberSaveable { mutableStateOf<Choice?>(null) }
     var permissionsOpen by rememberSaveable { mutableStateOf(false) }
     var licensesOpen by rememberSaveable { mutableStateOf(false) }
@@ -258,7 +261,7 @@ fun SettingsScreen(
         Column(
             Modifier
                 .weight(1f)
-                .verticalScroll(rememberScrollState())
+                .verticalScroll(scrollState)
                 .padding(start = 16.dp, end = 16.dp, top = 6.dp, bottom = 24.dp),
         ) {
             AccountCard(settings, http, account, scope = scope, onAccountChanged = onAccountChanged, onOpenUsage = onOpenUsage)
@@ -294,7 +297,7 @@ fun SettingsScreen(
                 SwitchRow(tr("Use memory", "기억 사용"), tr("Uses what it remembered when answering", "답할 때 기억해 둔 것을 참고해요"), memory.enabled) { v -> scope.launch { settings.setMemoryEnabled(v) } }
                 SwitchRow(
                     tr("Remember from chats automatically", "대화에서 자동으로 기억"),
-                    tr("Saves new things you share, like family, places and tastes", "가족, 장소, 취향처럼 새로 알려준 것을 저장해요"),
+                    tr("Saves new things you share, like family, places and tastes, after you approve each one", "가족, 장소, 취향처럼 새로 알려준 것을 저장해요. 저장하기 전에 매번 물어봐요"),
                     memory.autoRemember,
                     enabled = memory.enabled,
                 ) { v -> scope.launch { settings.setAutoRemember(v) } }
@@ -316,8 +319,18 @@ fun SettingsScreen(
 
             Section(tr("Phone control", "폰 조작"))
             Group {
+                SubRow(
+                    tr("One-tap setup", "한 번에 설정", "一键授权"),
+                    tr(
+                        "Accessibility, notification access, battery and app permissions at once (needs Shizuku)",
+                        "접근성·알림 읽기·배터리·앱 권한을 한 번에 (Shizuku 필요)",
+                        "无障碍、通知读取、电池例外和运行时权限一次完成（需要 Shizuku）",
+                    ),
+                    onClick = { oneTapDialog = true },
+                    first = true,
+                )
                 // Money, security and deletion are the user's always-confirm scope.
-                LockRow(tr("Confirm before payments and transfers", "결제 · 송금 전 확인"), first = true)
+                LockRow(tr("Confirm before payments and transfers", "결제 · 송금 전 확인"))
                 LockRow(tr("You enter passwords yourself", "비밀번호 입력은 직접"))
                 LockRow(tr("Confirm before deleting", "삭제 전 확인"))
                 SwitchRow(
@@ -465,6 +478,26 @@ fun SettingsScreen(
             },
             confirmButton = {
                 TextButton(onClick = { themeDialog = false }) { Text(tr("Close", "닫기"), color = c.text) }
+            },
+        )
+    }
+    if (oneTapDialog) {
+        AlertDialog(
+            onDismissRequest = { oneTapDialog = false },
+            containerColor = c.surface,
+            shape = RoundedCornerShape(22.dp),
+            title = { Text(tr("One-tap setup", "한 번에 설정", "一键授权"), fontSize = 18.sp, fontWeight = FontWeight.Bold, color = c.text) },
+            text = {
+                Column(Modifier.verticalScroll(rememberScrollState())) {
+                    OneTapGrantPanel(
+                        resumeTick = resumeTick,
+                        onGranted = { permissions = Permissions.check(context) },
+                        showTitle = false,
+                    )
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { oneTapDialog = false }) { Text(tr("Close", "닫기"), color = c.text) }
             },
         )
     }
@@ -1145,41 +1178,7 @@ private fun PermissionsPage(
 ) {
     val c = pu
     val context = LocalContext.current
-    val scope = rememberCoroutineScope()
     var rows by remember(permissions) { mutableStateOf(permissions) }
-    var shizukuAvailable by remember(resumeTick) { mutableStateOf(ShizukuGrant.available()) }
-    var shizukuAllowed by remember(resumeTick) { mutableStateOf(ShizukuGrant.permitted()) }
-    var granting by remember { mutableStateOf(false) }
-    var outcomes by remember { mutableStateOf<List<GrantOutcome>>(emptyList()) }
-
-    val grantAll: () -> Unit = {
-        if (!granting) {
-            granting = true
-            outcomes = emptyList()
-            scope.launch {
-                try {
-                    outcomes = ShizukuGrant.grantAll(context)
-                    rows = Permissions.check(context)
-                    onGranted()
-                } finally {
-                    granting = false
-                }
-            }
-        }
-    }
-    val latestGrant by rememberUpdatedState(grantAll)
-
-    DisposableEffect(Unit) {
-        val listener = Shizuku.OnRequestPermissionResultListener { requestCode, result ->
-            if (requestCode == ShizukuGrant.REQUEST_CODE) {
-                shizukuAvailable = ShizukuGrant.available()
-                shizukuAllowed = result == PackageManager.PERMISSION_GRANTED && ShizukuGrant.permitted()
-                if (shizukuAllowed) latestGrant()
-            }
-        }
-        Shizuku.addRequestPermissionResultListener(listener)
-        onDispose { Shizuku.removeRequestPermissionResultListener(listener) }
-    }
 
     Column(modifier.fillMaxSize().background(c.bg)) {
         Row(
@@ -1196,15 +1195,14 @@ private fun PermissionsPage(
                 .verticalScroll(rememberScrollState())
                 .padding(start = 16.dp, end = 16.dp, top = 6.dp, bottom = 24.dp),
         ) {
-            ShizukuCard(
-                available = shizukuAvailable,
-                permitted = shizukuAllowed,
-                granting = granting,
-                outcomes = outcomes,
-                onOpen = { ShizukuGrant.openManager(context) },
-                onAllow = { ShizukuGrant.requestPermission() },
-                onGrant = { grantAll() },
+            OneTapGrantPanel(
+                resumeTick = resumeTick,
+                onGranted = {
+                    rows = Permissions.check(context)
+                    onGranted()
+                },
             )
+            RowDivider(false)
             Group {
                 rows.forEachIndexed { i, p ->
                     PermissionRow(p, first = i == 0) { Permissions.open(context, p.key) }
@@ -1217,25 +1215,59 @@ private fun PermissionsPage(
 
 /** The Shizuku one-tap block: what it does, how to start it, and the outcome of each step. */
 @Composable
-private fun ShizukuCard(
-    available: Boolean,
-    permitted: Boolean,
-    granting: Boolean,
-    outcomes: List<GrantOutcome>,
-    onOpen: () -> Unit,
-    onAllow: () -> Unit,
-    onGrant: () -> Unit,
+private fun OneTapGrantPanel(
+    resumeTick: Int = 0,
+    onGranted: () -> Unit = {},
+    modifier: Modifier = Modifier,
+    /** The dialog already shows the heading; the permissions page needs its own. */
+    showTitle: Boolean = true,
 ) {
     val c = pu
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var available by remember(resumeTick) { mutableStateOf(ShizukuGrant.available()) }
+    var permitted by remember(resumeTick) { mutableStateOf(ShizukuGrant.permitted()) }
+    var granting by remember { mutableStateOf(false) }
+    var outcomes by remember { mutableStateOf<List<GrantOutcome>>(emptyList()) }
+
+    val grantAll: () -> Unit = {
+        if (!granting) {
+            granting = true
+            outcomes = emptyList()
+            scope.launch {
+                try {
+                    outcomes = ShizukuGrant.grantAll(context)
+                    onGranted()
+                } finally {
+                    granting = false
+                }
+            }
+        }
+    }
+    val latestGrant by rememberUpdatedState(grantAll)
+
+    DisposableEffect(Unit) {
+        val listener = Shizuku.OnRequestPermissionResultListener { requestCode, result ->
+            if (requestCode == ShizukuGrant.REQUEST_CODE) {
+                available = ShizukuGrant.available()
+                permitted = result == PackageManager.PERMISSION_GRANTED && ShizukuGrant.permitted()
+                if (permitted) latestGrant()
+            }
+        }
+        Shizuku.addRequestPermissionResultListener(listener)
+        onDispose { Shizuku.removeRequestPermissionResultListener(listener) }
+    }
+
     Column(
-        Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
+        modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        Text(tr("One-tap setup", "한 번에 설정"), fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = c.text)
+        if (showTitle) Text(tr("One-tap setup", "한 번에 설정", "一键授权"), fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = c.text)
         Text(
             tr(
                 "Grant accessibility, notification access, the battery exemption and the app's permissions together. Needs Shizuku.",
                 "접근성, 알림 읽기, 배터리 예외, 앱 권한을 한 번에 허용해요. Shizuku가 필요해요.",
+                "一次性授予无障碍、通知读取、电池优化例外和应用运行时权限。需要 Shizuku。",
             ),
             fontSize = 12.5.sp,
             lineHeight = 18.sp,
@@ -1244,17 +1276,16 @@ private fun ShizukuCard(
         when {
             !available -> {
                 Text(
-                    tr("Shizuku is not running. Start it, then come back.", "Shizuku가 실행 중이 아니에요. 시작한 뒤 다시 돌아와 주세요."),
+                    tr("Shizuku is not running. Start it, then come back.", "Shizuku가 실행 중이 아니에요. 시작한 뒤 다시 돌아와 주세요.", "Shizuku 没有运行。先启动它，再回来重试。"),
                     fontSize = 12.5.sp,
                     lineHeight = 18.sp,
                     color = c.text2,
                 )
-                PuButton(tr("Open Shizuku", "Shizuku 열기"), onOpen, height = 40.dp, radius = 12.dp, fontSize = 14)
+                PuButton(tr("Open Shizuku", "Shizuku 열기", "打开 Shizuku"), { ShizukuGrant.openManager(context) }, height = 40.dp, radius = 12.dp, fontSize = 14)
             }
-            !permitted ->
-                PuButton(tr("Allow Shizuku", "Shizuku 허용"), onAllow, height = 40.dp, radius = 12.dp, fontSize = 14)
+            !permitted -> PuButton(tr("Allow Shizuku", "Shizuku 허용", "允许 Shizuku"), { ShizukuGrant.requestPermission() }, height = 40.dp, radius = 12.dp, fontSize = 14)
             else -> PuButton(
-                tr("Grant all", "모두 허용"), onGrant,
+                tr("Grant all", "모두 허용", "全部授权"), grantAll,
                 height = 40.dp, radius = 12.dp, fontSize = 14,
                 enabled = !granting, loading = granting,
             )
@@ -1263,7 +1294,7 @@ private fun ShizukuCard(
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Icon(
                     if (outcome.ok) PuIcons.Check else PuIcons.Alert,
-                    contentDescription = if (outcome.ok) tr("Allowed", "허용됨") else tr("Failed", "실패"),
+                    contentDescription = if (outcome.ok) tr("Allowed", "허용됨", "已允许") else tr("Failed", "실패", "失败"),
                     tint = if (outcome.ok) c.success else c.accentText,
                     modifier = Modifier.size(16.dp),
                 )
@@ -1276,7 +1307,6 @@ private fun ShizukuCard(
             }
         }
     }
-    RowDivider(false)
 }
 
 /**

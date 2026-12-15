@@ -1,6 +1,7 @@
 package com.phoneuse.ui.chat
 
 import com.phoneuse.agent.FileModule
+import com.phoneuse.agent.MemoryModule
 import com.phoneuse.i18n.tr
 import com.phoneuse.phone.AlarmTool
 import com.phoneuse.phone.CallTool
@@ -22,6 +23,21 @@ data class ConfirmCopy(
 )
 
 fun confirmCopy(category: RiskCategory, summary: String): ConfirmCopy {
+    if (category == RiskCategory.CHANGE && summary.startsWith(MemoryModule.CONFIRM_PREFIX)) {
+        val text = summary.removePrefix(MemoryModule.CONFIRM_PREFIX).trim()
+        return ConfirmCopy(
+            kicker = tr("Confirm memory", "기억 확인", "确认记忆"),
+            question = tr("Save this to memory?", "이 내용을 기억할까요?", "把这条保存到记忆里？"),
+            details = listOf(text),
+            monoDetails = false,
+            note = tr(
+                "Used in later answers. You can edit or delete it in Settings › Manage memory.",
+                "나중 답할 때 참고해요. 설정 › 메모리 관리에서 고치거나 지울 수 있어요.",
+                "以后回答时会用到。可在设置 › 管理记忆里修改或删除。",
+            ),
+            allowLabel = tr("Save", "저장", "保存"),
+        )
+    }
     val trash = if (category == RiskCategory.DELETE) FileModule.parseTrash(summary) else null
     if (trash != null) {
         val (paths, extra) = trash

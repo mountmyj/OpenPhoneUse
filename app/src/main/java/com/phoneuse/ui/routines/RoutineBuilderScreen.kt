@@ -152,7 +152,7 @@ fun RoutineBuilderScreen(
             } catch (e: Exception) {
                 emptyList()
             }
-            if (placeResults.isEmpty()) Toast.makeText(context, tr("Couldn't find '$q' on the map. Try an address", "'$q'을 지도에서 못 찾았어요. 주소로 찾아보세요"), Toast.LENGTH_SHORT).show()
+            if (placeResults.isEmpty()) Toast.makeText(context, tr("Couldn't find '$q' on the map. Try an address", "'$q'을 지도에서 못 찾았어요. 주소로 찾아보세요", "在地图上找不到“$q”。试试输入地址"), Toast.LENGTH_SHORT).show()
         }
     }
 
@@ -229,7 +229,7 @@ fun RoutineBuilderScreen(
                                     "${p.name} · ${p.address}",
                                     Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).clickable(role = Role.Button) {
                                         d = d.copy(lat = p.lat, lng = p.lng, placeName = d.placeName.ifBlank { p.name })
-                                        placeNote = tr("Map search · ${p.address}", "지도 검색 · ${p.address}")
+                                        placeNote = tr("Map search · ${p.address}", "지도 검색 · ${p.address}", "地图搜索 · ${p.address}")
                                         placeResults = emptyList()
                                     }.padding(vertical = 8.dp, horizontal = 4.dp),
                                     fontSize = 13.5.sp,
@@ -281,7 +281,7 @@ fun RoutineBuilderScreen(
                 }
                 TriggerKind.BEFORE_EVENT -> Section {
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        for (m in EVENT_MINUTES) Chip(tr("${RoutineText.minutes(m)} before", "${RoutineText.minutes(m)} 전"), d.eventMinutes == m, { d = d.copy(eventMinutes = m) })
+                        for (m in EVENT_MINUTES) Chip(tr("${RoutineText.minutes(m)} before", "${RoutineText.minutes(m)} 전", "提前 ${RoutineText.minutes(m)}"), d.eventMinutes == m, { d = d.copy(eventMinutes = m) })
                     }
                     Text(tr("Only events with a location count. The calendar is re-read once a day and when events change.", "장소가 있는 일정만 봐요. 캘린더는 하루 한 번과 일정이 바뀔 때 다시 읽어요."), fontSize = 12.5.sp, color = c.textSub)
                 }
@@ -302,7 +302,11 @@ fun RoutineBuilderScreen(
                 val floor = (d.trigger == TriggerKind.NOTIFICATION || d.trigger == TriggerKind.DEVICE) && d.action != ActionKind.NOTIFY
                 Text(
                     if (floor && d.cooldownMin < RoutineEngine.EVENT_MIN_COOLDOWN_MIN) {
-                        tr("Routines started by a notification or device that use the model wait at least ${RoutineEngine.EVENT_MIN_COOLDOWN_MIN} minutes between runs.", "알림이나 기기로 시작해 모델을 쓰는 루틴은 실행 사이에 최소 ${RoutineEngine.EVENT_MIN_COOLDOWN_MIN}분을 기다려요.")
+                        tr(
+                            "Routines started by a notification or device that use the model wait at least ${RoutineEngine.EVENT_MIN_COOLDOWN_MIN} minutes between runs.",
+                            "알림이나 기기로 시작해 모델을 쓰는 루틴은 실행 사이에 최소 ${RoutineEngine.EVENT_MIN_COOLDOWN_MIN}분을 기다려요.",
+                            "由通知或设备触发、会调用模型的例行任务，两次执行之间至少间隔 ${RoutineEngine.EVENT_MIN_COOLDOWN_MIN} 分钟。",
+                        )
                     } else {
                         tr("How long before the same trigger can run it again. Run now doesn't count.", "같은 트리거로 다시 실행되기까지의 시간이에요. '지금 실행'은 세지 않아요.")
                     },
@@ -373,7 +377,7 @@ fun RoutineBuilderScreen(
         AlertDialog(
             onDismissRequest = { confirmDelete = false },
             title = { Text(tr("Delete this routine?", "루틴을 지울까요?")) },
-            text = { Text(tr("‘${d.title}’ will be deleted. Chat history stays.", "‘${d.title}’ 루틴이 지워져요. 대화 기록은 남아요.")) },
+            text = { Text(tr("‘${d.title}’ will be deleted. Chat history stays.", "‘${d.title}’ 루틴이 지워져요. 대화 기록은 남아요.", "“${d.title}”将被删除，对话记录会保留。")) },
             confirmButton = {
                 TextButton({
                     confirmDelete = false

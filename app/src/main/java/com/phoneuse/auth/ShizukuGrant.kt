@@ -39,6 +39,7 @@ object ShizukuGrant {
     private const val BIND_TIMEOUT_MS = 8_000L
     private const val REPAIR_WAIT_MS = 2_000L
     private const val REBIND_DELAY_MS = 300L
+    private const val PERMISSION_TIMEOUT_MS = 60_000L
 
     /** What one line of the setup screen reports. */
     enum class Step { ACCESSIBILITY, NOTIFICATION_ACCESS, BATTERY, RUNTIME }
@@ -60,6 +61,45 @@ object ShizukuGrant {
     /** Asks Shizuku for this app's permission; the result comes to [Shizuku.OnRequestPermissionResultListener]. */
     fun requestPermission() {
         runCatching { Shizuku.requestPermission(REQUEST_CODE) }
+    }
+
+    @Volatile
+    private var permissionWaiter: CompletableDeferred<Boolean>? = null
+
+    @Volatile
+    private var listeningForPermission = false
+
+    /**
+     * [grantAll] when nobody is looking at the app's settings (the running dock's button): asks Shizuku for its
+     * permission first when needed and waits up to a minute for the answer.
+     */
+    suspend fun grantAllInteractive(context: Context): List<Outcome> = withContext(Dispatchers.IO) {
+        if (!available()) return@withContext listOf(Outcome(Step.ACCESSIBILITY, false, "Shizuku is not running"))
+        if (!permitted() && !awaitPermission()) {
+            return@withContext listOf(Outcome(Step.ACCESSIBILITY, false, "Shizuku permission was not granted"))
+        }
+        grantAll(context)
+    }
+
+    private suspend fun awaitPermission(): Boolean {
+        val pending = CompletableDeferred<Boolean>()
+        permissionWaiter = pending
+        withContext(Dispatchers.Main) {
+            ensurePermissionListener()
+            requestPermission()
+        }
+        val granted = withTimeoutOrNull(PERMISSION_TIMEOUT_MS) { pending.await() } ?: false
+        if (permissionWaiter === pending) permissionWaiter = null
+        return granted || permitted()
+    }
+
+    /** One listener for the process; the panel has its own, both may be registered. */
+    private fun ensurePermissionListener() {
+        if (listeningForPermission) return
+        listeningForPermission = true
+        Shizuku.addRequestPermissionResultListener { code, result ->
+            if (code == REQUEST_CODE) permissionWaiter?.complete(result == PackageManager.PERMISSION_GRANTED)
+        }
     }
 
     /** Opens the Shizuku app (or its setup guide when it is not installed). */

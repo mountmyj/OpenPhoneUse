@@ -4,6 +4,8 @@ import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
 import org.junit.Test
+import com.phoneuse.routine.RoutineText
+import java.time.DayOfWeek
 
 /**
  * The main screens in Chinese: a string that is missing from the dictionary falls back to English, so these are
@@ -97,5 +99,29 @@ class ZhTest {
             "Show details" to "展开详情",
             "Copy diagnostics" to "复制诊断信息",
         )) check(en, zh)
+    }
+
+    @Test
+    fun routinesAreChinese() {
+        Lang.setOverride(AppLanguage.CHINESE)
+        for ((en, zh) in listOf(
+            "New routine" to "新例行任务",
+            "When" to "何时",
+            "Conditions" to "条件",
+            "What to do" to "做什么",
+            "Save routine" to "保存例行任务",
+            "Every day" to "每天",
+            "Weekdays" to "工作日",
+            "Mon" to "周一",
+            "Charger, earphones, car" to "充电、耳机、车载",
+            "Morning briefing" to "早晨简报",
+            "Notification access" to "通知读取",
+        )) check(en, zh)
+        // Dynamic lines take the Chinese branch, including the weekday list and minutes.
+        assertEquals("提前 30 分钟", tr("30 min before", "30분 전", "提前 30 分钟"))
+        assertEquals("每天", RoutineText.days(emptySet()))
+        assertEquals("星期一", RoutineText.days(setOf(DayOfWeek.MONDAY)))
+        assertEquals("周一、周三", RoutineText.days(setOf(DayOfWeek.MONDAY, DayOfWeek.WEDNESDAY)))
+        assertEquals("30 分钟", RoutineText.minutes(30))
     }
 }

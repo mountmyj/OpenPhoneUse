@@ -368,6 +368,8 @@ private fun AppRoot(
     }
 
     var screen by rememberSaveable { mutableStateOf(Screen.CHAT) }
+    // The settings list's scroll position survives opening a sub-page (it is disposed there).
+    val settingsScroll = androidx.compose.foundation.rememberScrollState()
     // Where the memory screen was opened from (the chat's memory chips or settings); back returns there.
     var memoryFrom by rememberSaveable { mutableStateOf(Screen.SETTINGS) }
     // Where the digest was opened from (settings or the home tile); back returns there.
@@ -672,6 +674,7 @@ private fun AppRoot(
                 scope.launch { drawerState.close() }
             },
             onDelete = { vm.delete(it) },
+            onRename = { id, title -> vm.rename(id, title) },
             onSettings = {
                 screen = Screen.SETTINGS
                 scope.launch { drawerState.close() }
@@ -713,6 +716,7 @@ private fun AppRoot(
             },
             onBack = { screen = Screen.CHAT },
             modifier = modifier,
+            scrollState = settingsScroll,
             onOpenConnectors = { screen = Screen.CONNECTORS },
             connectorsSummary = connectorsSummary,
             onOpenDigest = { openDigest(Screen.SETTINGS) },

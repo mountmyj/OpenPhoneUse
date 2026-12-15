@@ -115,6 +115,14 @@ class AgentPromptTest {
         }
     }
 
+    @Test fun longTextGoesToDocumentsInsteadOfTheChat() {
+        val i = AgentPrompt.INSTRUCTIONS
+        assertTrue("write_doc" in i)
+        assertTrue("read_doc" in i)
+        assertTrue("drawer › Docs" in i)
+        assertTrue("documents are for what should last" in i)
+    }
+
     @Test fun answerLengthMapsToVerbosityAndPromptLine() {
         assertEquals("low", AnswerLength.SHORT.verbosity)
         assertEquals("medium", AnswerLength.NORMAL.verbosity)

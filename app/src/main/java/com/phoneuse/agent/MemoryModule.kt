@@ -5,9 +5,11 @@ import com.phoneuse.chat.ConversationSearch
 import com.phoneuse.chat.ForgottenMemory
 import com.phoneuse.chat.MemoryRef
 import com.phoneuse.memory.Confidence
+import com.phoneuse.memory.Memory
 import com.phoneuse.memory.MemoryKind
 import com.phoneuse.memory.MemoryRanker
 import com.phoneuse.memory.MemoryStore
+import com.phoneuse.memory.MemoryText
 import com.phoneuse.memory.NewMemory
 import com.phoneuse.model.ToolSpec
 import com.phoneuse.risk.RiskCategory
@@ -144,13 +146,50 @@ internal class MemoryModule(
         val asked = args.str("confidence")?.let { Confidence.fromWire(it) ?: throw IllegalArgumentException("confidence must be sure or guess") }
             ?: Confidence.SURE
         val confidence = if (thirdPartySeen) Confidence.GUESS else asked
+        val date = args.str("date")?.trim()?.takeIf { it.isNotEmpty() }?.take(40)
+        val due = args.str("due")?.trim()?.takeIf { it.isNotEmpty() }?.take(40)
+
+        // The same text is already stored: no need to ask, only fill in what is missing and confirm a guess.
+        val same = store.candidates(text, MemoryStore.CANDIDATES).firstOrNull { MemoryStore.sameText(it.text, text) }
+        if (same != null) {
+            val result = store.add(NewMemory(text, kind, confidence, a.conversationId, a.origin, date, due))
+            if (!result.created) return ok("OK: 이미 기억하고 있어요 [${result.id}]")
+        } else if (gate != null) {
+            // Every new memory is the user's call; a close one already saved is a choice, not a second row.
+            val similar = similar(store, text)
+            if (similar != null) {
+                val update = SIMILAR_UPDATE
+                val another = SIMILAR_ADD
+                val skip = SIMILAR_SKIP
+                val saved = similar.text.take(SIMILAR_PREVIEW_CHARS)
+                val mine = text.take(SIMILAR_PREVIEW_CHARS)
+                val answer = gate.ask(
+                    tr(
+                        "A similar memory is already saved:\n$saved\n\nHow should this one be saved? ($mine)",
+                        "비슷한 기억이 이미 있어요:\n$saved\n\n이번 것은 어떻게 할까요? ($mine)",
+                        "已有一条相似的记忆：\n$saved\n\n这条要怎么处理？（$mine）",
+                    ),
+                    listOf(update, another, skip),
+                )
+                when (answer) {
+                    update -> {
+                        if (!store.updateDetails(similar.id, text, kind, date, due)) return fail("no memory [${similar.id}]")
+                        return ToolResult("OK: 기억 [${similar.id}]을 새 내용으로 고쳤어요.", null, null, null)
+                    }
+                    skip -> return ToolResult("CANCELLED by user", null, null, null, fact = ActionFact.Declined)
+                    // Anything else (or a typed answer) saves it as a separate memory, as asked.
+                }
+            } else if (!gate.confirm(RiskCategory.CHANGE, CONFIRM_PREFIX + text)) {
+                return ToolResult("CANCELLED by user", null, null, null, fact = ActionFact.Declined)
+            }
+        }
         val result = store.add(
             NewMemory(
                 text, kind, confidence,
                 conversationId = a.conversationId,
                 origin = a.origin,
-                date = args.str("date")?.trim()?.takeIf { it.isNotEmpty() }?.take(40),
-                due = args.str("due")?.trim()?.takeIf { it.isNotEmpty() }?.take(40),
+                date = date,
+                due = due,
             ),
         )
         // Already stored: nothing new to undo, so no "기억했어요 … [취소]" line (취소 would delete the old memory).
@@ -160,6 +199,21 @@ internal class MemoryModule(
             "OK: 기억했어요 [${result.id}].$note 채팅에 취소 버튼과 함께 보여요.", null, null, null,
             remembered = MemoryRef(result.id, text),
         )
+    }
+
+    /** A saved memory that says nearly the same thing: at least two shared words and [SIMILAR_SHARE] of both texts. */
+    private suspend fun similar(store: MemoryStore, text: String): Memory? {
+        val terms = MemoryText.terms(text).toSet()
+        if (terms.isEmpty()) return null
+        return store.candidates(text, MemoryStore.CANDIDATES).asSequence()
+            .filter { !MemoryStore.sameText(it.text, text) }
+            .firstOrNull { m ->
+                val other = MemoryText.terms(m.text).toSet()
+                val shared = terms.count { it in other }
+                shared >= 2 &&
+                    shared.toDouble() / terms.size >= SIMILAR_SHARE &&
+                    shared.toDouble() / other.size >= SIMILAR_SHARE
+            }
     }
 
     private fun JsonObject.long(key: String): Long? = when (val v = this[key]) {
@@ -175,6 +229,19 @@ internal class MemoryModule(
     companion object {
         const val RECALL_LIMIT = 10
         const val SEARCH_LIMIT = 8
+
+        /** Prefix of the confirmation summary; ConfirmCopy draws a memory card for it. */
+        const val CONFIRM_PREFIX = "memory|"
+
+        /** How much of two texts' meaning must overlap to count as the same thing (see [MemoryModule.similar]). */
+        const val SIMILAR_SHARE = 0.6
+        private const val SIMILAR_PREVIEW_CHARS = 120
+
+        /** The three answers when a similar memory is already saved. */
+        val SIMILAR_UPDATE: String get() = tr("Update the saved one", "저장된 기억 고치기", "更新已有")
+        val SIMILAR_ADD: String get() = tr("Save as a new one", "새로 저장", "另存一条")
+        val SIMILAR_SKIP: String get() = tr("Don't save", "저장 안 함", "不保存")
+
         private const val FORGET_PREVIEW_CHARS = 80
         private val USER_TEXT = setOf("remember", "forget")
 

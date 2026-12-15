@@ -311,8 +311,20 @@ class ChatViewModelTest {
     }
 
     @Test
-    fun deleteReportsTheConversationsGone() = runTest(UnconfinedTestDispatcher()) {
-        val repo = InMemoryChatRepository()
+    fun renameSavesTheNewTitle() = runTest(UnconfinedTestDispatcher()) {
+        val (repo, _, vm) = setup()
+        val id = repo.createConversation("old title")
+        vm.rename(id, "  new title  ")
+        advanceUntilIdle()
+        assertEquals("new title", vm.conversations.value.single { it.id == id }.title)
+        // A blank title changes nothing.
+        vm.rename(id, "   ")
+        advanceUntilIdle()
+        assertEquals("new title", vm.conversations.value.single { it.id == id }.title)
+    }
+
+    @Test
+    fun deleteReportsTheConversationsGone() = runTest(UnconfinedTestDispatcher()) {        val repo = InMemoryChatRepository()
         val gone = mutableListOf<Set<Long>>()
         val vm = ChatViewModel(repo, FakeRunner(repo, backgroundScope), backgroundScope, onDeleted = { gone += it })
         val a = repo.createConversation("a")

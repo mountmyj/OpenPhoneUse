@@ -1769,6 +1769,64 @@ class ToolExecutorTest {
         assertEquals(1, store.observe().first().size)
     }
 
+    @Test fun rememberAsksBeforeSavingAndRefusalSavesNothing() = runTest {
+        val store = com.phoneuse.memory.InMemoryMemoryStore()
+        val gate = FakeUserGate()
+        val ex = ToolExecutor(
+            FakeDeviceController(listOf(base)), gate,
+            memory = MemoryAccess(store, null),
+        )
+        val r = ex.execute(call("remember", """{"text":"매운 음식 좋아함","kind":"me"}"""), null)
+        assertTrue(r.output, r.output.startsWith("OK"))
+        assertEquals(1, gate.confirms.size)
+        assertEquals(RiskCategory.CHANGE, gate.confirms.single().first)
+        assertTrue(gate.confirms.single().second, "매운 음식 좋아함" in gate.confirms.single().second)
+        assertEquals(1, store.observe().first().size)
+
+        // Refused: nothing is saved and the model is told so.
+        gate.confirmResult = false
+        val no = ex.execute(call("remember", """{"text":"단 음식은 싫어함","kind":"me"}"""), null)
+        assertTrue(no.output, no.output.startsWith("CANCELLED"))
+        assertNull(no.remembered)
+        assertEquals(1, store.observe().first().size)
+    }
+
+    @Test fun aSimilarMemoryIsAChoiceInsteadOfASecondRow() = runTest {
+        suspend fun storeWithOne() = com.phoneuse.memory.InMemoryMemoryStore().also { s ->
+            s.add(com.phoneuse.memory.NewMemory("엄마 생신은 11월 20일", com.phoneuse.memory.MemoryKind.PERSON))
+        }
+        fun executor(store: com.phoneuse.memory.InMemoryMemoryStore, gate: FakeUserGate) = ToolExecutor(
+            FakeDeviceController(listOf(base)), gate,
+            memory = MemoryAccess(store, null),
+        )
+
+        // Save it as a separate memory.
+        val addStore = storeWithOne()
+        val addGate = FakeUserGate().apply { askResult = MemoryModule.SIMILAR_ADD }
+        executor(addStore, addGate).execute(call("remember", """{"text":"엄마 생일은 11월 20일","kind":"person"}"""), null)
+        assertEquals(1, addGate.asks.size)
+        assertEquals(3, addGate.asks.single().second.size)
+        assertEquals(2, addStore.observe().first().size)
+
+        // Pick the saved one instead: one row, new wording, still confirmed.
+        val updateStore = storeWithOne()
+        val updateGate = FakeUserGate().apply { askResult = MemoryModule.SIMILAR_UPDATE }
+        val r = executor(updateStore, updateGate).execute(
+            call("remember", """{"text":"엄마 생일은 11월 20일","kind":"person","date":"11월 20일"}"""), null,
+        )
+        assertTrue(r.output, r.output.startsWith("OK"))
+        val kept = updateStore.observe().first().single()
+        assertEquals("엄마 생일은 11월 20일", kept.text)
+        assertEquals(com.phoneuse.memory.Confidence.SURE, kept.confidence)
+
+        // Skip: nothing changes.
+        val skipStore = storeWithOne()
+        val skipGate = FakeUserGate().apply { askResult = MemoryModule.SIMILAR_SKIP }
+        val skipped = executor(skipStore, skipGate).execute(call("remember", """{"text":"엄마 생일은 11월 20일","kind":"person"}"""), null)
+        assertTrue(skipped.output, skipped.output.startsWith("CANCELLED"))
+        assertEquals("엄마 생신은 11월 20일", skipStore.observe().first().single().text)
+    }
+
     @Test fun afterThirdPartyTextRememberSavesOnlyAGuess() = runTest {
         val (store, ex) = withMemory()
         // The screen (or a web page, a file, a notification) is text the user did not write.

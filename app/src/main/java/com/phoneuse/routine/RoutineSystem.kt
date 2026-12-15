@@ -103,6 +103,7 @@ class RoutineSystem private constructor(private val app: Context) : RoutineHost 
     fun brokenText(aside: File): String = tr(
         "Couldn't read the routines file, so I started with an empty list. The old file was kept as ${aside.name}.",
         "루틴 파일을 읽지 못해 빈 목록으로 시작했어요. 예전 파일은 ${aside.name}로 남겨 뒀어요.",
+        "读取例行任务文件失败，已用空列表启动。原文件保留为 ${aside.name}。",
     )
 
     // ---- scheduling ----------------------------------------------------------------------------
@@ -392,7 +393,7 @@ class RoutineSystem private constructor(private val app: Context) : RoutineHost 
                     false
                 }
                 val label = a.label ?: a.packageName
-                val result = if (opened) tr("Opened $label", "$label 열었어요") else tr("Couldn't open $label", "$label 앱을 열지 못했어요")
+                val result = if (opened) tr("Opened $label", "$label 열었어요", "已打开$label") else tr("Couldn't open $label", "$label 앱을 열지 못했어요", "无法打开$label")
                 if (!opened) post(r, result)
                 record(r, result)
             }
@@ -403,7 +404,7 @@ class RoutineSystem private constructor(private val app: Context) : RoutineHost 
     private suspend fun ask(r: Routine, a: RoutineAction.Ask, event: RoutineEvent) {
         val chats = AppGraph.chats
         val existing = r.conversationId?.takeIf { id -> chats.conversations().first().any { it.id == id } }
-        val conversation = existing ?: chats.createConversation(tr("Routine · ${r.title}", "루틴 · ${r.title}").take(TITLE_CHARS))
+        val conversation = existing ?: chats.createConversation(tr("Routine · ${r.title}", "루틴 · ${r.title}", "例行任务 · ${r.title}").take(TITLE_CHARS))
         if (r.id != 0L && existing == null) store.update(r.id) { it.copy(conversationId = conversation) }
         val run = RoutineRun.of(r, event) { reply -> record(r, reply ?: tr("No result", "결과 없음")) }
         val text = RoutinePrompt.build(r, a.prompt, event, fixedSend = run.fixedSend)
@@ -472,7 +473,7 @@ class RoutineSystem private constructor(private val app: Context) : RoutineHost 
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
         )
         val n = Notifier.builder(app, Notifier.Channel.ROUTINES, quietNow())
-            .setContentTitle(tr("Runs after unlock · ${r.title}", "잠금 해제 후 실행 · ${r.title}"))
+            .setContentTitle(tr("Runs after unlock · ${r.title}", "잠금 해제 후 실행 · ${r.title}", "解锁后执行 · ${r.title}"))
             .setOnlyAlertOnce(true)
             .setContentText(tr("This routine operates the phone, so it will run once you unlock. Tap to run", "폰을 조작하는 루틴이라 잠금을 풀면 실행할게요. 눌러서 실행"))
             .setCategory(Notification.CATEGORY_REMINDER)

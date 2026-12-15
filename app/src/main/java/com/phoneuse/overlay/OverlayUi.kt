@@ -163,6 +163,8 @@ fun DockContent(
     onCardResult: (id: Long, result: String) -> Unit,
     onInputFocus: (Boolean) -> Unit,
     onVoice: () -> Unit = {},
+    /** Runs the Shizuku one-tap grant in place; results come back as dock lines. */
+    onGrant: () -> Unit = {},
     onMoveHandoff: () -> Unit = {},
     handoffSize: IntSize? = null,
     collapsed: Boolean = false,
@@ -270,9 +272,11 @@ fun DockContent(
                 LogLines(state)
                 input(tr("Add instruction…", "지시 추가…"), false)
                 Row(
-                    Modifier.align(Alignment.CenterHorizontally),
+                    Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
+                    OneTapChip(onGrant)
+                    Spacer(Modifier.weight(1f))
                     Icon(PuIcons.Lock, null, tint = c.textSub, modifier = Modifier.size(12.dp))
                     Spacer(Modifier.width(4.dp))
                     Text(tr("Screen touch is locked while I work", "작업 중에는 화면 터치가 잠겨요"), fontSize = 11.5.sp, color = c.textSub)
@@ -292,6 +296,31 @@ fun DockContent(
     }
 }
 
+/** The small Shizuku grant button under the dock's input; the results are appended as dock lines. */
+@Composable
+private fun OneTapChip(onClick: () -> Unit) {
+    val c = pu
+    Row(
+        Modifier
+            .height(28.dp)
+            .clip(RoundedCornerShape(14.dp))
+            .background(c.sunken)
+            .clickable(role = Role.Button, onClick = onClick)
+            .padding(horizontal = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        Icon(PuIcons.Shield, null, tint = c.textSub, modifier = Modifier.size(13.dp))
+        Text(
+            tr("One-tap setup", "한 번에 설정", "一键授权"),
+            fontSize = 11.5.sp,
+            fontWeight = FontWeight.Medium,
+            color = c.text2,
+        )
+    }
+}
+
+@Composable
 private fun phaseLabel(phase: AgentPhase): String = when (phase) {
     AgentPhase.THINKING -> tr("Thinking", "생각 중")
     AgentPhase.ACTING -> tr("Operating the phone", "폰 조작 중")

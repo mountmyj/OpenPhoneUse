@@ -99,7 +99,10 @@ class SqliteMemoryStore(private val db: ChatDb) : MemoryStore, AppTipStore, AppR
         }
     }
 
-    override suspend fun update(id: Long, text: String, kind: MemoryKind): Boolean {
+    override suspend fun update(id: Long, text: String, kind: MemoryKind): Boolean =
+        updateDetails(id, text, kind, null, null)
+
+    override suspend fun updateDetails(id: Long, text: String, kind: MemoryKind, date: String?, due: String?): Boolean {
         val clean = MemoryStore.clean(text)
         if (clean.isEmpty()) return false
         MemorySecrets.check(text)
@@ -114,6 +117,8 @@ class SqliteMemoryStore(private val db: ChatDb) : MemoryStore, AppTipStore, AppR
                 put("kind", kind.name)
                 put("confidence", Confidence.SURE.name)
                 put("updated_at", System.currentTimeMillis())
+                date?.let { put("date", it) }
+                due?.let { put("due", it) }
             }
             if (other != null) {
                 w.delete("memories", "id = ?", arrayOf(id.toString()))
