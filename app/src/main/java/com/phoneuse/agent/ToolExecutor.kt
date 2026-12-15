@@ -112,6 +112,12 @@ class ToolExecutor(
      * DELETE asks unless the user asked for that deletion ([deleteSkips]).
      */
     confirmSend: Boolean = true,
+    /**
+     * The user armed full control for this typed task: every risk confirmation passes (see [AllowAllGate]).
+     * Memory consent, questions and password hand-offs still ask. Only AgentRunner passes this, and only for a
+     * message the user typed.
+     */
+    private val fullControl: Boolean = false,
     /** Settings "모델에 보내는 화면 내용: 글자만": false keeps screenshots out of the run (the screen tree still goes). */
     private val screenshots: Boolean = true,
     /**
@@ -130,12 +136,19 @@ class ToolExecutor(
     registry: (ToolDeps) -> List<ToolModule> = ToolRegistry::modules,
 ) {
     /**
-     * The gate for every confirmation the setting may skip; send_sms keeps [gate] (it always asks). Decided at each
-     * confirmation: a card is skipped only while the switch is off, the user wrote the request, the history is clean
-     * and this run has not read third-party text so far (a screen, a notification, a mail). A routine run ignores the
-     * switch (its only skip is its own [fixedSend] match; the runner also passes confirmSend for every routine).
+     * The gate every module calls. Full control turns every risk confirmation into a pass; questions and
+     * hand-offs still reach the user (see [AllowAllGate]).
      */
-    private val confirming: UserGate = ConfirmPolicyGate(gate) {
+    private val callGate: UserGate = if (fullControl) AllowAllGate(gate) else gate
+
+    /**
+     * The gate for every confirmation the setting may skip; send_sms keeps [callGate] (it always asks outside
+     * full control). Decided at each confirmation: a card is skipped only while the switch is off, the user wrote
+     * the request, the history is clean and this run has not read third-party text so far (a screen, a
+     * notification, a mail). A routine run ignores the switch (its only skip is its own [fixedSend] match; the
+     * runner also passes confirmSend for every routine).
+     */
+    private val confirming: UserGate = if (fullControl) callGate else ConfirmPolicyGate(callGate) {
         confirmSend || !trustUserAuthorized || historyTainted || runThirdParty || fixedSend != null
     }
     /** Third-party text entered this run itself (history aside). */
@@ -256,7 +269,7 @@ class ToolExecutor(
     /** This run's tool modules, from [ToolRegistry] unless a test passes its own list. */
     private val modules: List<ToolModule> = registry(
         ToolDeps(
-            device, gate, confirming, files, memory, phone, messaging, routines, connectors,
+            device, callGate, gate, confirming, files, memory, phone, messaging, routines, connectors,
             runTainted = { runThirdParty }, historyTainted = historyTainted, screen = ScreenModule(), context = appContext,
             userFixedSend = ::userFixedSend, userAskedDelete = ::userAskedDelete,
             userAskedCall = ::userAskedCall, userAskedAlarm = ::userAskedAlarm, userAskedTimer = ::userAskedTimer,

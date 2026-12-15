@@ -368,6 +368,12 @@ private fun AppRoot(
     }
 
     var screen by rememberSaveable { mutableStateOf(Screen.CHAT) }
+    // Returning from the routines or docs page lands on the conversation list, not just the chat.
+    var backToDrawer by rememberSaveable { mutableStateOf(false) }
+    fun leaveToDrawer() {
+        screen = Screen.CHAT
+        backToDrawer = true
+    }
     // The settings list's scroll position survives opening a sub-page (it is disposed there).
     val settingsScroll = androidx.compose.foundation.rememberScrollState()
     // Where the memory screen was opened from (the chat's memory chips or settings); back returns there.
@@ -563,8 +569,8 @@ private fun AppRoot(
     BackHandler(enabled = screen == Screen.MEMORY) { screen = memoryFrom }
     BackHandler(enabled = screen == Screen.CONNECTORS) { screen = Screen.SETTINGS }
     BackHandler(enabled = screen == Screen.DIGEST) { screen = digestFrom }
-    BackHandler(enabled = screen == Screen.ROUTINES) { screen = Screen.CHAT }
-    BackHandler(enabled = screen == Screen.DOCS) { screen = Screen.CHAT }
+    BackHandler(enabled = screen == Screen.ROUTINES) { leaveToDrawer() }
+    BackHandler(enabled = screen == Screen.DOCS) { leaveToDrawer() }
     BackHandler(enabled = screen == Screen.NUDGES) { screen = Screen.SETTINGS }
     val routineList by remember { com.phoneuse.routine.RoutineSystem.get(context).store.routines }.collectAsState()
 
@@ -728,7 +734,7 @@ private fun AppRoot(
         when (screen) {
             Screen.ROUTINES -> Box(Modifier.fillMaxSize().windowInsetsPadding(topInsets), contentAlignment = Alignment.TopCenter) {
                 RoutinesScreen(
-                    onBack = { screen = Screen.CHAT },
+                    onBack = { leaveToDrawer() },
                     // The sentence goes to a new chat, where make_routine shows the preview card to save.
                     onMakeFromSentence = { text ->
                         val started = vm.startTyped(tr("Make a routine: $text", "루틴 만들어줘: $text", "做个例行任务：$text"))
@@ -751,7 +757,7 @@ private fun AppRoot(
                 NudgeSettingsScreen(onBack = { screen = Screen.SETTINGS }, modifier = Modifier.widthIn(max = 640.dp))
             }
             Screen.DOCS -> Box(Modifier.fillMaxSize().windowInsetsPadding(topInsets), contentAlignment = Alignment.TopCenter) {
-                DocsScreen(onBack = { screen = Screen.CHAT }, modifier = Modifier.widthIn(max = 640.dp))
+                DocsScreen(onBack = { leaveToDrawer() }, modifier = Modifier.widthIn(max = 640.dp))
             }
             Screen.CONNECTORS -> Box(Modifier.fillMaxSize().windowInsetsPadding(topInsets), contentAlignment = Alignment.TopCenter) {
                 ConnectorsScreen(
@@ -807,6 +813,13 @@ private fun AppRoot(
                 )
             }
             Screen.CHAT -> {
+                // Coming back from routines or docs: show the left conversations list.
+                LaunchedEffect(backToDrawer, hasDrawer) {
+                    if (backToDrawer) {
+                        if (hasDrawer) drawerState.open()
+                        backToDrawer = false
+                    }
+                }
                 val card = resultCard
                 @Composable
                 fun withDrawer(content: @Composable () -> Unit) = ModalNavigationDrawer(

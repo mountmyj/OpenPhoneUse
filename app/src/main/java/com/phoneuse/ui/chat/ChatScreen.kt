@@ -8,6 +8,7 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -29,8 +30,10 @@ import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -146,6 +149,9 @@ fun ChatScreen(
     var attachOpen by paneState::attachOpen
     val focus = remember { FocusRequester() }
     var focusRequest by remember { mutableStateOf(0) }
+    // Single-task full control: armed here, reset when the task starts or the conversation changes.
+    var fullControl by remember(current) { mutableStateOf(false) }
+    var armFullControl by remember { mutableStateOf(false) }
     LaunchedEffect(focusRequest) {
         if (focusRequest > 0) runCatching { focus.requestFocus() }
     }
@@ -172,9 +178,10 @@ fun ChatScreen(
         val t = input.text
         if (t.isBlank() && pending.isEmpty()) return
         when {
-            vm.send(t) -> {
+            vm.send(t, fullControl = fullControl) -> {
                 onInput(TextFieldValue(""))
                 attachOpen = false
+                fullControl = false
             }
             pending.isNotEmpty() && (running || card != null) ->
                 Toast.makeText(context, tr("You can send photos and files when the current task finishes", "사진과 파일은 지금 작업이 끝나면 보낼 수 있어요"), Toast.LENGTH_SHORT).show()
@@ -333,6 +340,39 @@ fun ChatScreen(
             ) {
                 AttachSheet(attach)
             }
+            // Full control is armed per message: the next typed task runs without risk cards.
+            if (!runningHere && card == null) {
+                Row(
+                    Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, bottom = 2.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Row(
+                        Modifier
+                            .height(26.dp)
+                            .clip(RoundedCornerShape(13.dp))
+                            .background(if (fullControl) c.dangerSoft else c.sunken)
+                            .border(1.dp, if (fullControl) c.danger else c.line, RoundedCornerShape(13.dp))
+                            .clickable(role = Role.Button) {
+                                if (fullControl) fullControl = false else armFullControl = true
+                            }
+                            .padding(horizontal = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Icon(PuIcons.Shield, null, tint = if (fullControl) c.danger else c.textSub, modifier = Modifier.size(13.dp))
+                        Spacer(Modifier.width(4.dp))
+                        Text(
+                            tr("Full control", "전권 실행", "全权执行"),
+                            fontSize = 11.5.sp,
+                            fontWeight = FontWeight.Medium,
+                            color = if (fullControl) c.danger else c.textSub,
+                        )
+                    }
+                    if (fullControl) {
+                        Spacer(Modifier.width(6.dp))
+                        Text(tr("this task only", "이번 작업만", "仅本次任务"), fontSize = 11.sp, color = c.danger)
+                    }
+                }
+            }
             Composer(
                 conversationId = current,
                 value = input,
@@ -358,6 +398,36 @@ fun ChatScreen(
                 hasAttachments = pending.isNotEmpty(),
             )
         }
+    }
+
+    if (armFullControl) {
+        AlertDialog(
+            onDismissRequest = { armFullControl = false },
+            containerColor = c.surface,
+            shape = RoundedCornerShape(22.dp),
+            title = { Text(tr("Full control for this task?", "이번 작업을 전권으로 실행할까요?", "本次任务全权执行？"), fontSize = 18.sp, fontWeight = FontWeight.Bold, color = c.text) },
+            text = {
+                Text(
+                    tr(
+                        "This task will not ask before sending, paying, deleting or changing security settings. Passwords and verification codes still need you; memory writes still ask.",
+                        "이번 작업은 보내기·결제·삭제·보안 설정 변경 전에 묻지 않아요. 비밀번호와 인증번호는 직접 입력해야 하고, 기억 저장은 그대로 물어봐요.",
+                        "本次任务在发送、付款、删除或修改安全设置前都不再询问。密码和验证码仍需你亲自输入；记忆写入仍会确认。",
+                    ),
+                    fontSize = 14.sp,
+                    lineHeight = 21.sp,
+                    color = c.text2,
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    armFullControl = false
+                    fullControl = true
+                }) { Text(tr("Turn on", "켜기", "开启"), color = c.danger, fontWeight = FontWeight.SemiBold) }
+            },
+            dismissButton = {
+                TextButton(onClick = { armFullControl = false }) { Text(tr("Cancel", "취소"), color = c.text) }
+            },
+        )
     }
 }
 

@@ -113,14 +113,14 @@ class RoutineBuilderTest {
     @Test
     fun routinesThatCannotFireSayWhy() {
         val charger = Routine(title = "t", trigger = Trigger.Device(DeviceKind.CHARGER_CONNECTED), action = RoutineAction.Notify("x"))
-        assertTrue(RoutinePermissions.warning(charger, accessibilityOn = false, placesPaused = false)!!.contains("접근성"))
-        assertNull(RoutinePermissions.warning(charger, accessibilityOn = true, placesPaused = false))
+        assertTrue(RoutinePermissions.warning(charger, accessibilityOn = false, accessibilityEnabled = false, placesPaused = false)!!.contains("접근성"))
+        assertNull(RoutinePermissions.warning(charger, accessibilityOn = true, accessibilityEnabled = true, placesPaused = false))
         val operate = Routine(title = "t", trigger = Trigger.Time(8, 0), action = RoutineAction.Ask("무음", needsDevice = true))
-        assertTrue(RoutinePermissions.warning(operate, accessibilityOn = false, placesPaused = false)!!.contains("접근성"))
-        assertNull(RoutinePermissions.warning(operate.copy(action = RoutineAction.Ask("브리핑")), accessibilityOn = false, placesPaused = false))
+        assertTrue(RoutinePermissions.warning(operate, accessibilityOn = false, accessibilityEnabled = false, placesPaused = false)!!.contains("접근성"))
+        assertNull(RoutinePermissions.warning(operate.copy(action = RoutineAction.Ask("브리핑")), accessibilityOn = false, accessibilityEnabled = false, placesPaused = false))
         val place = Routine(title = "t", trigger = Trigger.Place("회사", 37.5, 127.0), action = RoutineAction.Notify("x"))
-        assertTrue(RoutinePermissions.warning(place, accessibilityOn = true, placesPaused = true)!!.contains("위치"))
-        assertNull(RoutinePermissions.warning(place, accessibilityOn = true, placesPaused = false))
+        assertTrue(RoutinePermissions.warning(place, accessibilityOn = true, accessibilityEnabled = true, placesPaused = true)!!.contains("위치"))
+        assertNull(RoutinePermissions.warning(place, accessibilityOn = true, accessibilityEnabled = true, placesPaused = false))
     }
 
     @Test

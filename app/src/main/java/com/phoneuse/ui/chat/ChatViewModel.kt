@@ -42,6 +42,8 @@ interface ChatRunner {
         text: String,
         fromCard: Boolean = false,
         attachments: List<Attachment> = emptyList(),
+        /** The user armed full control for this typed task (no risk cards; see AgentRunner). */
+        fullControl: Boolean = false,
     ): Boolean
     fun steer(text: String): Boolean
     fun stop()
@@ -80,8 +82,10 @@ fun AgentRunner.asChatRunner(): ChatRunner {
         override val liveSearches = runner.liveSearches
         override val card = runner.chatGate.card
         override val lastFailure = runner.lastFailure
-        override fun send(conversationId: Long?, text: String, fromCard: Boolean, attachments: List<Attachment>) =
-            (if (fromCard) Source.CARD else Source.APP).let { source -> runner.send(conversationId, text, source, source.allowed(attachments)) }
+        override fun send(conversationId: Long?, text: String, fromCard: Boolean, attachments: List<Attachment>, fullControl: Boolean) =
+            (if (fromCard) Source.CARD else Source.APP).let { source ->
+                runner.send(conversationId, text, source, source.allowed(attachments), fullControl = fullControl && !fromCard)
+            }
         override fun steer(text: String) = runner.steer(text)
         override fun stop() = runner.stop()
         override fun resume(checkpoint: com.phoneuse.chat.RunCheckpoint) = runner.resume(checkpoint)
@@ -307,7 +311,7 @@ class ChatViewModel(
      * the shown conversation (a new one when none is shown). Returns false when nothing took the text,
      * so the composer can keep it. With [pending] attachments only a new run takes it (they are sent with it).
      */
-    fun send(text: String): Boolean {
+    fun send(text: String, fullControl: Boolean = false): Boolean {
         val t = text.trim()
         val draft = attachmentDraft().files
         val files = draft.value
@@ -331,7 +335,7 @@ class ChatViewModel(
                     typedAsk = t.takeIf { it.isNotEmpty() }
                 }
                 if (target != null) sentTo = target
-                runner.send(target, t, attachments = files).also { started ->
+                runner.send(target, t, attachments = files, fullControl = fullControl).also { started ->
                     if (started) {
                         draft.value -= files.toSet()
                     } else {

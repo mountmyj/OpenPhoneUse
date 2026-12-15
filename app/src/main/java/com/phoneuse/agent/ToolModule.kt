@@ -56,6 +56,8 @@ class ToolDeps internal constructor(
     val device: DeviceController,
     /** Asks every time (send_sms, forget in a tainted run, ...). */
     val gate: UserGate,
+    /** The strict gate memory keeps even under full control: the user's consent to remember is not a risk card. */
+    val memoryGate: UserGate = gate,
     /** Asks unless the "confirm before sending" setting lets this run skip it. */
     val confirming: UserGate,
     val files: FileTools?,

@@ -420,6 +420,21 @@ object Zh {
         "Your instruction is still here. Try Send again when the task finishes." to "你的指令还在这里。任务结束后再试一次发送。",
         "Your turn" to "该你了",
 
+        // Notification summary
+        "Needs a reply" to "待回复",
+        "Money" to "金钱",
+        "Being sorted" to "整理中",
+        "Everything else" to "其他",
+        "Write reply" to "写回复",
+        "Track" to "追踪",
+        "Clear all" to "全部清空",
+        "Couldn't clear the notifications" to "没能清除通知",
+        "Couldn't remove it" to "没能删除",
+        "Notification access is needed" to "需要通知读取权限",
+        "Turn on OpenPhoneUse in Settings and I'll group your incoming notifications. They stay on your phone for 7 days." to "在设置中开启 OpenPhoneUse，我会把收到的通知归类。通知只在你手机里保留 7 天。",
+        "Allow access" to "允许访问",
+        "Clears them from the summary and the notification shade. Notifications that need a reply, money and parcels stay." to "会从摘要和通知栏中清除。待回复、金钱和包裹通知会保留。",
+
         // Routines (例行任务)
         "New routine" to "新例行任务",
         "No routines yet. Say it in a sentence or pick a template below." to "还没有例行任务。用一句话说明，或在下面选一个模板。",

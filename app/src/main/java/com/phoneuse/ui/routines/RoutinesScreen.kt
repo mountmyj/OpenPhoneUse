@@ -48,7 +48,11 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.phoneuse.auth.ShizukuGrant
 import com.phoneuse.routine.Routine
+import com.phoneuse.service.PhoneUseAccessibilityService
+import com.phoneuse.ui.settings.PermissionKey
+import com.phoneuse.ui.settings.Permissions
 import kotlinx.coroutines.launch
 import com.phoneuse.routine.RoutineDraft
 import com.phoneuse.routine.RoutinePermissions
@@ -96,6 +100,15 @@ fun RoutinesScreen(
     // After a permission is allowed, register geofences again instead of starting an agent run.
     val onCardAction = rememberCardActionRunner { system.changed() }
     val placesPaused by system.store.paused.collectAsState()
+    // The service state changes on its own (reconnect, the keeper): follow it instead of a remembered snapshot.
+    val accessibility by PhoneUseAccessibilityService.connected.collectAsState()
+    fun reconnectAccessibility() {
+        scope.launch {
+            // Shizuku can rebind it without the user; otherwise the settings page is the only way.
+            val fixed = ShizukuGrant.permitted() && ShizukuGrant.repairAccessibility(context)
+            if (!fixed) Permissions.open(context, PermissionKey.ACCESSIBILITY)
+        }
+    }
     // Back from Settings (a permission or location turned on there): register geofences if anything changed.
     LaunchedEffect(resumeTick) { system.changed() }
 
@@ -163,7 +176,8 @@ fun RoutinesScreen(
                 // Re-read with resumeTick: the user may have just granted a permission in settings.
                 val missing = remember(r, resumeTick) { if (r.enabled) system.missingPermission(r) else null }
                 // A routine that cannot fire even so (accessibility service off, location off) says why.
-                val warning = remember(r, resumeTick, placesPaused) { if (r.enabled) system.warning(r) else null }
+                val warning = remember(r, resumeTick, placesPaused, accessibility) { if (r.enabled) system.warning(r, accessibility) else null }
+                val needsReconnect = r.enabled && !accessibility && (r.trigger is Trigger.Device || r.needsDevice)
                 RoutineRow(
                     r,
                     placesOk = placesOk,
@@ -181,6 +195,14 @@ fun RoutinesScreen(
                 )
                 if (warning != null && (r.trigger !is Trigger.Place || placesOk)) {
                     Text(warning, Modifier.padding(start = 4.dp, end = 4.dp, top = 6.dp), fontSize = 12.5.sp, color = c.textSub)
+                    if (needsReconnect) {
+                        CardButton(
+                            tr("Reconnect accessibility", "접근성 다시 연결", "重新连接无障碍"),
+                            { reconnectAccessibility() },
+                            Modifier.padding(start = 4.dp, top = 4.dp),
+                            height = 36.dp,
+                        )
+                    }
                 }
                 if (missing != null && (r.trigger !is Trigger.Place || placesOk)) {
                     Column(Modifier.padding(top = 6.dp)) {

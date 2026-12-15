@@ -60,13 +60,23 @@ object RoutinePermissions {
     /**
      * Why a routine that has every permission still cannot work, shown on its row and preview card; null when
      * nothing is in the way. Device triggers are watched by the accessibility service, and operating apps needs
-     * it too; [placesPaused]: Play services dropped the geofences because location is off.
+     * it too; [placesPaused]: Play services dropped the geofences because location is off. [accessibilityEnabled]
+     * tells "the system has it enabled but the service has not connected yet" apart from "it is off".
      */
-    fun warning(routine: Routine, accessibilityOn: Boolean, placesPaused: Boolean): String? = when {
-        routine.trigger is Trigger.Place && placesPaused -> tr("Paused because location is off. Turn location on to resume.", "위치가 꺼져 있어 멈췄어요. 위치를 켜면 다시 시작해요.")
-        !accessibilityOn && routine.trigger is Trigger.Device -> tr("Won't run because the accessibility service is off. Turn on OpenPhoneUse in Settings › Accessibility.", "접근성 서비스가 꺼져 있어 실행되지 않아요. 설정 › 접근성에서 OpenPhoneUse를 켜 주세요.")
-        !accessibilityOn && routine.needsDevice -> tr("Can't operate apps because the accessibility service is off. Turn on OpenPhoneUse in Settings › Accessibility.", "접근성 서비스가 꺼져 있어 앱을 조작할 수 없어요. 설정 › 접근성에서 OpenPhoneUse를 켜 주세요.")
-        else -> null
+    fun warning(routine: Routine, accessibilityOn: Boolean, accessibilityEnabled: Boolean, placesPaused: Boolean): String? {
+        val needsAccessibility = routine.trigger is Trigger.Device || routine.needsDevice
+        return when {
+            routine.trigger is Trigger.Place && placesPaused -> tr("Paused because location is off. Turn location on to resume.", "위치가 꺼져 있어 멈췄어요. 위치를 켜면 다시 시작해요.")
+            !accessibilityOn && needsAccessibility && accessibilityEnabled ->
+                tr(
+                    "Accessibility is turned on, but the service is not connected yet. The task won't run until it connects.",
+                    "접근성은 켜져 있지만 서비스가 아직 연결되지 않았어요. 연결되기 전에는 실행되지 않아요.",
+                    "无障碍已开启，但服务还没连上；连上之前任务不会执行。",
+                )
+            !accessibilityOn && routine.trigger is Trigger.Device -> tr("Won't run because the accessibility service is off. Turn on OpenPhoneUse in Settings › Accessibility.", "접근성 서비스가 꺼져 있어 실행되지 않아요. 설정 › 접근성에서 OpenPhoneUse를 켜 주세요.")
+            !accessibilityOn && routine.needsDevice -> tr("Can't operate apps because the accessibility service is off. Turn on OpenPhoneUse in Settings › Accessibility.", "접근성 서비스가 꺼져 있어 앱을 조작할 수 없어요. 설정 › 접근성에서 OpenPhoneUse를 켜 주세요.")
+            else -> null
+        }
     }
 
     /** The card for the first permission still missing, or null when the routine can fire. */

@@ -288,6 +288,8 @@ class AgentRunner(
         resume: RunCheckpoint? = null,
         /** Store [text] as a new user message; false re-runs the last request (the error card's Retry). */
         storeMessage: Boolean = true,
+        /** The user armed full control for this typed message (single task; see [AllowAllGate]). */
+        fullControl: Boolean = false,
     ): Boolean {
         if (source == Source.ASSIST && !PhoneUseAccessibilityService.connected.value) {
             if (!quiet) toast(if (running.value) tr("Already running", "이미 실행 중이에요") else NO_SERVICE)
@@ -307,7 +309,7 @@ class AgentRunner(
             session = o
             // Lazy: the job is published before it can run, so stop() can never miss it.
             scope.launch(start = CoroutineStart.LAZY) {
-                run(conversationId, text, source, o, files, routine, suggested, resume, storeMessage)
+                run(conversationId, text, source, o, files, routine, suggested, resume, storeMessage, fullControl)
             }.also { job = it }
         }
         if (launched == null) {
@@ -363,6 +365,7 @@ class AgentRunner(
         suggested: Boolean = false,
         resume: RunCheckpoint? = null,
         storeMessage: Boolean = true,
+        fullControl: Boolean = false,
     ) {
         // The run's state lives in [RunState] and its body in [runBody]: the end below stays in a small method.
         // A Stop used to abort the process here (ART: 'divide by zero' with a pending JobCancellationException)
@@ -370,7 +373,7 @@ class AgentRunner(
         // back and the running-task notification stayed.
         val st = RunState(RunSteps { _liveSteps.value = it })
         try {
-            runBody(st, conversationId, text, source, overlay, attachments, routine, suggested, resume, storeMessage)
+            runBody(st, conversationId, text, source, overlay, attachments, routine, suggested, resume, storeMessage, fullControl)
         } finally {
             st.watcher?.cancel()
             val runJob = currentCoroutineContext().job
@@ -407,6 +410,7 @@ class AgentRunner(
         suggested: Boolean,
         resume: RunCheckpoint?,
         storeMessage: Boolean,
+        fullControl: Boolean,
     ) {
         st.runJob = currentCoroutineContext()[Job]
         // Read once: getters in this very large method trip a D8 register bug (VerifyError on device).
@@ -663,6 +667,7 @@ class AgentRunner(
                     fixedSend = routine?.fixedSend,
                     appContext = context,
                     inlineRisk = settings.riskJudge.first(),
+                    fullControl = fullControl,
                 ).also {
                     // A suggestion's prompt came from screen text, so the run is third-party from its first step;
                     // so is a run with MCP tools, whose descriptions the server wrote (and may change any time).
@@ -673,7 +678,7 @@ class AgentRunner(
                 maxSteps = stepLimit,
                 // At the limit the run asks instead of failing; the same input and plan continue, so nothing is redone.
                 onLimitReached = { steps ->
-                    gate.confirm(
+                    fullControl || gate.confirm(
                         RiskCategory.CHANGE,
                         tr("Continue after $steps steps?", "${steps}단계를 마쳤어요. 계속할까요?"),
                     )

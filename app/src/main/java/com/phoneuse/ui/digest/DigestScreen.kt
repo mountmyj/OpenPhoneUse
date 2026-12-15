@@ -4,6 +4,7 @@ import com.phoneuse.i18n.tr
 import android.widget.Toast
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -18,13 +19,17 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import com.phoneuse.app.AppGraph
 import kotlinx.coroutines.Dispatchers
@@ -45,6 +50,7 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.SpanStyle
@@ -85,9 +91,18 @@ object DigestText {
     val ROUTINE_PROMPT get() = tr("Make a routine that shows my notification summary every evening at 9", "매일 저녁 9시에 알림 요약을 보여주는 루틴 만들어줘")
 
     fun lead(total: Int, reply: Int): String {
-        val grouped = if (total == 1) "Grouped 1 notification." else "Grouped $total notifications."
-        val look = if (reply == 1) " The one above needs a look." else " The $reply above need a look."
-        return if (reply > 0) tr(grouped + look, "알림 ${total}개를 묶었어요. 꼭 볼 건 위의 ${reply}개예요.") else tr(grouped, "알림 ${total}개를 묶었어요.")
+        val grouped = if (total == 1) {
+            tr("Grouped 1 notification.", "알림 1개를 묶었어요.", "已汇总 1 条通知。")
+        } else {
+            tr("Grouped $total notifications.", "알림 ${total}개를 묶었어요.", "已汇总 $total 条通知。")
+        }
+        if (reply <= 0) return grouped
+        val look = if (reply == 1) {
+            tr(" The one above needs a look.", " 위의 1개는 확인이 필요해요.", " 上面 1 条需要看一下。")
+        } else {
+            tr(" The $reply above need a look.", " 위의 ${reply}개는 확인이 필요해요.", " 上面 $reply 条需要看一下。")
+        }
+        return grouped + look
     }
 
     fun replyPrompt(index: Int, at: String) =
@@ -150,6 +165,24 @@ fun DigestScreen(onBack: () -> Unit, onPrompt: (String) -> Boolean, resumeTick: 
     val now = remember(list) { ZonedDateTime.now() }
     var clearDialog by remember { mutableStateOf(false) }
 
+    // The 7-day retention is enforced even when no new notification arrives (prune normally runs on add/start).
+    LaunchedEffect(resumeTick) {
+        runCatching { store.prune() }
+    }
+
+    // A row the user does not want (spam, a stale coupon): gone from the summary, and from the shade when possible.
+    fun remove(n: StoredNotification) {
+        scope.launch {
+            try {
+                store.remove(listOf(n.key))
+                PhoneUseNotificationListener.cancel(listOf(n.key))
+                Toast.makeText(context, tr("Removed from the summary", "요약에서 지웠어요", "已从摘要中删除"), Toast.LENGTH_SHORT).show()
+            } catch (e: Exception) {
+                Toast.makeText(context, tr("Couldn't remove it", "지우지 못했어요", "没能删除"), Toast.LENGTH_SHORT).show()
+            }
+        }
+    }
+
     fun prompt(text: String) {
         if (!onPrompt(text)) Toast.makeText(context, tr("You can do this once the current task finishes", "지금 작업이 끝나면 할 수 있어요"), Toast.LENGTH_SHORT).show()
     }
@@ -179,7 +212,7 @@ fun DigestScreen(onBack: () -> Unit, onPrompt: (String) -> Boolean, resumeTick: 
             when {
                 !access && items.isNullOrEmpty() -> AccessCard { Permissions.open(context, PermissionKey.NOTIFICATION_ACCESS) }
                 items == null -> Unit
-                items.isEmpty() -> Lead(tr("No notifications in the last ${DigestText.HOURS} hours.", "최근 ${DigestText.HOURS}시간 동안 받은 알림이 없어요."))
+                items.isEmpty() -> Lead(tr("No notifications in the last ${DigestText.HOURS} hours.", "최근 ${DigestText.HOURS}시간 동안 받은 알림이 없어요.", "最近 ${DigestText.HOURS} 小时没有收到通知。"))
                 else -> {
                     Lead(DigestText.lead(groups.values.sumOf { it.size }, groups[DigestBucket.REPLY]?.size ?: 0))
                     notice?.let { Text(it, Modifier.padding(horizontal = 4.dp), fontSize = 12.5.sp, color = c.textSub) }
@@ -188,21 +221,21 @@ fun DigestScreen(onBack: () -> Unit, onPrompt: (String) -> Boolean, resumeTick: 
                         Group(DigestBucket.REPLY.label(), reply.size, labelColor = c.accentText) {
                             reply.take(NotificationTool.MAX_PER_GROUP).forEachIndexed { i, n ->
                                 val at = NotificationTool.clockText(n.postedAt, now)
-                                ItemRow(n.title.ifBlank { n.appLabel }, at, n.text, tr("Write reply", "답장 쓰기")) { prompt(DigestText.replyPrompt(i, at)) }
+                                ItemRow(n.title.ifBlank { n.appLabel }, at, n.text, tr("Write reply", "답장 쓰기"), onDelete = { remove(n) }) { prompt(DigestText.replyPrompt(i, at)) }
                             }
                         }
                     }
-                    groups[DigestBucket.MONEY]?.let { money -> MoneyGroup(money, facts) }
+                    groups[DigestBucket.MONEY]?.let { money -> MoneyGroup(money, facts, onDelete = { remove(it) }) }
                     groups[DigestBucket.ARRIVAL]?.let { arrival ->
                         Group(DigestBucket.ARRIVAL.label(), arrival.size) {
                             arrival.take(NotificationTool.MAX_PER_GROUP).forEachIndexed { i, n ->
-                                ItemRow(null, NotificationTool.clockText(n.postedAt, now), DigestText.parcelLine(n, facts[n.key]), tr("Track", "추적"), strong = true) {
+                                ItemRow(null, NotificationTool.clockText(n.postedAt, now), DigestText.parcelLine(n, facts[n.key]), tr("Track", "추적"), strong = true, onDelete = { remove(n) }) {
                                     prompt(DigestText.trackPrompt(i))
                                 }
                             }
                         }
                     }
-                    groups[DigestBucket.PENDING]?.let { waiting -> PendingGroup(waiting, now) }
+                    groups[DigestBucket.PENDING]?.let { waiting -> PendingGroup(waiting, now, onDelete = { remove(it) }) }
                     groups[DigestBucket.OTHER]?.let { rest -> RestGroup(rest) { clearDialog = true } }
                 }
             }
@@ -212,7 +245,7 @@ fun DigestScreen(onBack: () -> Unit, onPrompt: (String) -> Boolean, resumeTick: 
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            Text(tr("Want this summary\nevery evening at 9?", "매일 저녁 9시에 이렇게\n정리해 드릴까요?"), Modifier.weight(1f), fontSize = 12.5.sp, lineHeight = 19.sp, color = c.textSub)
+            Text(tr("Want this summary\nevery evening at 9?", "매일 저녁 9시에 이렇게\n정리해 드릴까요?", "想每天晚上 9 点\n都收到这份摘要吗？"), Modifier.weight(1f), fontSize = 12.5.sp, lineHeight = 19.sp, color = c.textSub)
             PuButton(tr("Make it a routine", "루틴으로 만들기"), { prompt(DigestText.ROUTINE_PROMPT) }, height = 44.dp, radius = 12.dp, fontSize = 14)
         }
     }
@@ -220,9 +253,9 @@ fun DigestScreen(onBack: () -> Unit, onPrompt: (String) -> Boolean, resumeTick: 
     if (clearDialog) {
         val rest = groups[DigestBucket.OTHER].orEmpty()
         DeleteDialog(
-            title = tr("Clear the other ${rest.size} notifications?", "나머지 알림 ${rest.size}개를 지울까요?"),
-            body = tr("Clears them from the summary and the notification shade. Notifications that need a reply, money and parcels stay.", "알림 요약과 알림창에서 지워요. 답장 필요·돈·택배 알림은 그대로 둬요."),
-            confirm = tr("Clear all", "모두 지우기"),
+            title = tr("Clear the other ${rest.size} notifications?", "나머지 알림 ${rest.size}개를 지울까요?", "清空其余 ${rest.size} 条通知？"),
+            body = tr("Clears them from the summary and the notification shade. Notifications that need a reply, money and parcels stay.", "알림 요약과 알림창에서 지워요. 답장 필요·돈·택배 알림은 그대로 둬요.", "会从摘要和通知栏中清除。待回复、金钱和包裹通知会保留。"),
+            confirm = tr("Clear all", "모두 지우기", "全部清空"),
             onConfirm = {
                 clearDialog = false
                 val keys = rest.map { it.key }
@@ -231,7 +264,7 @@ fun DigestScreen(onBack: () -> Unit, onPrompt: (String) -> Boolean, resumeTick: 
                         store.remove(keys)
                         PhoneUseNotificationListener.cancel(keys)
                     } catch (e: Exception) {
-                        Toast.makeText(context, tr("Couldn't clear the notifications", "알림을 지우지 못했어요"), Toast.LENGTH_SHORT).show()
+                        Toast.makeText(context, tr("Couldn't clear the notifications", "알림을 지우지 못했어요", "没能清除通知"), Toast.LENGTH_SHORT).show()
                     }
                 }
             },
@@ -282,13 +315,13 @@ private fun Group(
 }
 
 @Composable
-private fun ItemRow(who: String?, at: String, text: String, action: String, strong: Boolean = false, onAction: () -> Unit) {
+private fun ItemRow(who: String?, at: String, text: String, action: String, strong: Boolean = false, onDelete: () -> Unit, onAction: () -> Unit) {
     val c = pu
     Box(Modifier.fillMaxWidth().height(1.dp).background(c.lineSoft))
     Row(
-        Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 9.dp),
+        Modifier.fillMaxWidth().padding(start = 16.dp, end = 6.dp, top = 9.dp, bottom = 9.dp),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(10.dp),
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
     ) {
         Column(Modifier.weight(1f)) {
             Text(
@@ -306,12 +339,29 @@ private fun ItemRow(who: String?, at: String, text: String, action: String, stro
             Text(text, fontSize = 13.sp, color = if (strong) c.text else c.textSub, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
         PuButton(action, onAction, kind = ButtonKind.OUTLINE, height = 34.dp, radius = 10.dp, fontSize = 13)
+        DeleteButton(onDelete)
+    }
+}
+
+/** The small × that drops one notification from the summary. */
+@Composable
+private fun DeleteButton(onClick: () -> Unit) {
+    val c = pu
+    Box(
+        Modifier
+            .size(32.dp)
+            .clip(CircleShape)
+            .clickable(role = Role.Button, onClick = onClick)
+            .semantics { contentDescription = tr("Delete from the summary", "요약에서 지우기", "从摘要中删除") },
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(PuIcons.Close, null, tint = c.textSub, modifier = Modifier.size(15.dp))
     }
 }
 
 /** 돈: spending (each payment once) as the total, then merchant and amount per notification. */
 @Composable
-private fun MoneyGroup(items: List<StoredNotification>, facts: Map<String, NoticeFact>) {
+private fun MoneyGroup(items: List<StoredNotification>, facts: Map<String, NoticeFact>, onDelete: (StoredNotification) -> Unit) {
     val c = pu
     val total = DigestGroups.spendTotal(items, facts)
     Group(
@@ -320,10 +370,10 @@ private fun MoneyGroup(items: List<StoredNotification>, facts: Map<String, Notic
         trailing = total?.let { (t, cur) -> { Text(Money.format(t, cur), style = MonoStyle, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = c.text) } },
     ) {
         Box(Modifier.fillMaxWidth().height(1.dp).background(c.lineSoft))
-        Column(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 10.dp, bottom = 9.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Column(Modifier.fillMaxWidth().padding(start = 16.dp, end = 6.dp, top = 10.dp, bottom = 9.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             for (n in items.take(NotificationTool.MAX_PER_GROUP)) {
                 val j = facts[n.key]?.j
-                Row(Modifier.fillMaxWidth()) {
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                     Text(
                         j?.merchant ?: j?.summary?.takeIf { it.isNotBlank() } ?: n.title.ifBlank { n.appLabel },
                         Modifier.weight(1f),
@@ -334,6 +384,7 @@ private fun MoneyGroup(items: List<StoredNotification>, facts: Map<String, Notic
                     )
                     val amount = j?.amountMinor?.let { a -> Money.format(a, j.currency ?: "KRW") }
                     Text(amount ?: n.appLabel, style = MonoStyle, fontSize = 13.sp, color = c.text, maxLines = 1)
+                    DeleteButton { onDelete(n) }
                 }
             }
         }
@@ -342,15 +393,16 @@ private fun MoneyGroup(items: List<StoredNotification>, facts: Map<String, Notic
 
 /** 정리 중: notifications the analysis has not reached yet, by sender and time only. */
 @Composable
-private fun PendingGroup(items: List<StoredNotification>, now: ZonedDateTime) {
+private fun PendingGroup(items: List<StoredNotification>, now: ZonedDateTime, onDelete: (StoredNotification) -> Unit) {
     val c = pu
     Group(DigestBucket.PENDING.label(), items.size, labelColor = c.textSub) {
         Box(Modifier.fillMaxWidth().height(1.dp).background(c.lineSoft))
-        Column(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 10.dp, bottom = 9.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Column(Modifier.fillMaxWidth().padding(start = 16.dp, end = 6.dp, top = 10.dp, bottom = 9.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             for (n in items.take(NotificationTool.MAX_PER_GROUP)) {
-                Row(Modifier.fillMaxWidth()) {
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                     Text(n.title.ifBlank { n.appLabel }, Modifier.weight(1f), fontSize = 13.sp, color = c.textSub, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     Text(NotificationTool.clockText(n.postedAt, now), style = MonoStyle, fontSize = 12.sp, color = c.textSub)
+                    DeleteButton { onDelete(n) }
                 }
             }
         }

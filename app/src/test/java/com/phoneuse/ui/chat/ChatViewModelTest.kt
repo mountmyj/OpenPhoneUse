@@ -32,6 +32,7 @@ private class FakeRunner(private val repo: ChatRepository, private val scope: Co
 
     val sent = mutableListOf<Pair<Long?, String>>()
     val fromCard = mutableListOf<Boolean>()
+    val fullControl = mutableListOf<Boolean>()
     val attached = mutableListOf<List<Attachment>>()
     val steered = mutableListOf<String>()
     val answers = mutableListOf<Pair<Long, String>>()
@@ -46,11 +47,12 @@ private class FakeRunner(private val repo: ChatRepository, private val scope: Co
         running.value = false
     }
 
-    override fun send(conversationId: Long?, text: String, fromCard: Boolean, attachments: List<Attachment>): Boolean {
+    override fun send(conversationId: Long?, text: String, fromCard: Boolean, attachments: List<Attachment>, fullControl: Boolean): Boolean {
         if (running.value || refuse) return false
         running.value = true
         sent += conversationId to text
         this.fromCard += fromCard
+        this.fullControl += fullControl
         attached += attachments
         if (!createsConversation) return true
         scope.launch {
@@ -321,6 +323,21 @@ class ChatViewModelTest {
         vm.rename(id, "   ")
         advanceUntilIdle()
         assertEquals("new title", vm.conversations.value.single { it.id == id }.title)
+    }
+
+    @Test
+    fun fullControlBelongsToTheTypedTaskOnly() = runTest(UnconfinedTestDispatcher()) {
+        val (_, runner, vm) = setup()
+        assertTrue(vm.send("task", fullControl = true))
+        advanceUntilIdle()
+        assertEquals(listOf(true), runner.fullControl)
+
+        // A result-card button never carries it.
+        val (repo2, runner2, vm2) = setup()
+        vm2.select(repo2.createConversation("c"))
+        assertTrue(vm2.sendCardPrompt("card button"))
+        advanceUntilIdle()
+        assertEquals(listOf(false), runner2.fullControl)
     }
 
     @Test

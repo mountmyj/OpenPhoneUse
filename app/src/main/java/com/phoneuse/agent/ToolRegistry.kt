@@ -16,7 +16,7 @@ internal object ToolRegistry {
             d.screen,
             FileModule(d.files, d.confirming),
             UserModule(d.gate),
-            MemoryModule(d.memory, d.gate) { d.historyTainted || d.runTainted() },
+            MemoryModule(d.memory, d.memoryGate) { d.historyTainted || d.runTainted() },
             phone,
             RoutineModule(d.routines),
             // show_card measures a places card from this run's get_location fix.

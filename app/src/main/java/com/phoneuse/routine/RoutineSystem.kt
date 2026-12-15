@@ -495,8 +495,13 @@ class RoutineSystem private constructor(private val app: Context) : RoutineHost 
         }
 
     /** Why [r] cannot work even with its permissions (accessibility service off, location off), if anything. */
-    fun warning(r: Routine): String? =
-        RoutinePermissions.warning(r, accessibilityOn = PhoneUseAccessibilityService.instance != null, placesPaused = store.placesPaused)
+    fun warning(r: Routine, accessibilityConnected: Boolean = PhoneUseAccessibilityService.connected.value): String? =
+        RoutinePermissions.warning(
+            r,
+            accessibilityOn = accessibilityConnected,
+            accessibilityEnabled = com.phoneuse.auth.ShizukuGrant.accessibilityListed(app),
+            placesPaused = store.placesPaused,
+        )
 
     companion object {
         private const val TAG = "Routines"

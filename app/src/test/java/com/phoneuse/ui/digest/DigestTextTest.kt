@@ -22,7 +22,7 @@ class DigestTextTest {
     @Test fun restLineAndLead() {
         val rest = listOf(n("쿠팡", "a", "b"), n("Play 스토어", "a", "b"), n("쿠팡", "a", "b"))
         assertEquals("쿠팡 2 · Play 스토어 1", DigestText.restLine(rest))
-        assertEquals("알림 14개를 묶었어요. 꼭 볼 건 위의 3개예요.", DigestText.lead(14, 3))
+        assertEquals("알림 14개를 묶었어요. 위의 3개는 확인이 필요해요.", DigestText.lead(14, 3))
     }
 
     @Test fun englishLeadUsesSingularForOne() {

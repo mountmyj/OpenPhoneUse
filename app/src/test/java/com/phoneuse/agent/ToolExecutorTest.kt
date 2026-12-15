@@ -1235,6 +1235,31 @@ class ToolExecutorTest {
         return Triple(dev, gate, ToolExecutor(dev, gate, fileTools()))
     }
 
+    @Test fun fullControlSkipsTheDeleteCard() = runTest {
+        val f = tmp.newFile("a.txt")
+        val gate = FakeUserGate()
+        val ex = ToolExecutor(FakeDeviceController(listOf(base)), gate, fileTools(), fullControl = true)
+        val r = ex.execute(call("trash_files", """{"paths":["a.txt"]}"""), screenOf(base))
+        assertTrue(gate.confirms.isEmpty())
+        assertFalse(f.exists())
+        assertFalse(r.output, r.output.startsWith("ERROR"))
+    }
+
+    @Test fun fullControlStillAsksBeforeRemembering() = runTest {
+        val store = com.phoneuse.memory.InMemoryMemoryStore()
+        val gate = FakeUserGate()
+        val ex = ToolExecutor(
+            FakeDeviceController(listOf(base)), gate,
+            memory = MemoryAccess(store, null),
+            fullControl = true,
+        )
+        val r = ex.execute(call("remember", """{"text":"매운 음식 좋아함","kind":"me"}"""), null)
+        assertTrue(r.output, r.output.startsWith("OK"))
+        assertEquals(1, gate.confirms.size)
+        assertEquals(RiskCategory.CHANGE, gate.confirms.single().first)
+        assertEquals(1, store.observe().first().size)
+    }
+
     @Test fun trashAsksDeleteConfirmation() = runTest {
         val f = tmp.newFile("a.txt")
         val (_, gate, ex) = withFiles()
