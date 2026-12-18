@@ -147,11 +147,11 @@ private fun LibraryRow(lib: LicensedLibrary, first: Boolean, texts: List<License
 // Same look as the Settings groups, which are private to that file.
 @Composable
 private fun LicenseGroup(content: @Composable ColumnScope.() -> Unit) {
-    val shape = RoundedCornerShape(18.dp)
-    Column(Modifier.fillMaxWidth().clip(shape).background(pu.surface).border(1.dp, pu.line, shape), content = content)
+    val shape = RoundedCornerShape(12.dp)
+    Column(Modifier.fillMaxWidth().clip(shape).background(pu.surface).border(0.5.dp, pu.line, shape), content = content)
 }
 
 @Composable
 private fun LicenseDivider(first: Boolean) {
-    if (!first) Box(Modifier.fillMaxWidth().height(1.dp).background(pu.lineSoft))
+    if (!first) Box(Modifier.fillMaxWidth().padding(start = 16.dp).height(0.5.dp).background(pu.line))
 }

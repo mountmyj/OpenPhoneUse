@@ -27,7 +27,7 @@ class LicensesTest {
     fun `libraries are sorted by name and fall back to the artifact id`() {
         val notices = Licenses.parse(sample)
         assertEquals(
-            listOf("Jetpack Compose Libraries BOM", "OkHttp", "osmdroid", "play-services-base"),
+            listOf("Jetpack Compose Libraries BOM", "Noto Sans SC", "OkHttp", "osmdroid", "play-services-base"),
             notices.libraries.map { it.name },
         )
     }
@@ -44,14 +44,21 @@ class LicensesTest {
     @Test
     fun `only licences a library uses are kept, with their text trimmed`() {
         val texts = Licenses.parse(sample).texts
-        assertEquals(listOf("Android Software Development Kit License", "Apache License 2.0"), texts.map { it.name })
+        assertEquals(
+            listOf("Android Software Development Kit License", "Apache License 2.0", "SIL Open Font License 1.1"),
+            texts.map { it.name },
+        )
         assertEquals("Apache text", texts.first { it.id == "Apache-2.0" }.text)
         assertTrue(texts.first { it.id == "ASDKL" }.text.isEmpty())
     }
 
     @Test
-    fun `an empty list parses to nothing`() {
+    fun `an empty library list still carries the bundled font licence`() {
         val notices = Licenses.parse("""{"libraries":[],"licenses":{}}""")
-        assertTrue(notices.libraries.isEmpty() && notices.texts.isEmpty())
+        assertEquals(listOf("Noto Sans SC"), notices.libraries.map { it.name })
+        assertEquals(listOf("OFL-1.1"), notices.libraries.single().licenseIds)
+        val ofl = notices.texts.single()
+        assertEquals("OFL-1.1", ofl.id)
+        assertTrue(ofl.text.contains("SIL OPEN FONT LICENSE Version 1.1"))
     }
 }
