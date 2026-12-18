@@ -209,7 +209,11 @@ private fun AnswerText(text: String) {
                     },
                 ),
         )
-        DropdownMenu(expanded = menu, onDismissRequest = { menu = false }, containerColor = c.surface) {
+        DropdownMenu(
+            expanded = menu, onDismissRequest = { menu = false },
+            shape = RoundedCornerShape(14.dp), containerColor = c.surface,
+            tonalElevation = 0.dp, shadowElevation = 10.dp,
+        ) {
             DropdownMenuItem(text = { Text(tr("Copy", "복사"), color = c.text) }, onClick = {
                 menu = false
                 copyToClipboard(context, NotifyText.plain(text).ifBlank { text })

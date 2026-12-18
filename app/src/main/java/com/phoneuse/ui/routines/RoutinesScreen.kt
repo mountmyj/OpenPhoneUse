@@ -136,7 +136,7 @@ fun RoutinesScreen(
     ) {
         Row(Modifier.fillMaxWidth().height(56.dp).padding(start = 6.dp, end = 6.dp, top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
             IconBtn(PuIcons.Back, tr("Back", "뒤로"), onBack)
-            Text(tr("Routines", "루틴"), Modifier.weight(1f), fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = c.text, textAlign = TextAlign.Center)
+            Text(tr("Routines", "루틴"), Modifier.weight(1f), fontSize = 17.sp, fontWeight = FontWeight.SemiBold, color = c.text, textAlign = TextAlign.Center)
             IconBtn(PuIcons.Plus, tr("New routine", "새 루틴"), { editing = RoutineDraft() })
         }
         LazyColumn(

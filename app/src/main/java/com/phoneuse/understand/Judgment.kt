@@ -57,13 +57,13 @@ enum class ParcelStage(val wire: String, val rank: Int) {
     ;
 
     fun label(): String = when (this) {
-        RECEIVED -> tr("Received", "접수")
-        IN_TRANSIT -> tr("In transit", "이동 중")
-        ACTION_NEEDED -> tr("Action needed", "확인 필요")
-        OUT_FOR_DELIVERY -> tr("Out for delivery", "배송 출발")
-        PICKUP_READY -> tr("Ready for pickup", "찾아가기")
-        DELIVERED -> tr("Delivered", "도착")
-        RETURNING -> tr("Returning", "반품 중")
+        RECEIVED -> tr("Received", "접수", "已揽收")
+        IN_TRANSIT -> tr("In transit", "이동 중", "运输中")
+        ACTION_NEEDED -> tr("Action needed", "확인 필요", "需要处理")
+        OUT_FOR_DELIVERY -> tr("Out for delivery", "배송 출발", "派送中")
+        PICKUP_READY -> tr("Ready for pickup", "찾아가기", "待取件")
+        DELIVERED -> tr("Delivered", "도착", "已签收")
+        RETURNING -> tr("Returning", "반품 중", "退回中")
     }
 
     companion object {

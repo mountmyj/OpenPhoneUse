@@ -84,6 +84,7 @@ import com.phoneuse.ui.theme.FastTag
 import com.phoneuse.ui.theme.IconBtn
 import com.phoneuse.ui.theme.PuButton
 import com.phoneuse.ui.theme.PuIcons
+import com.phoneuse.ui.theme.PuAlert
 import com.phoneuse.ui.theme.pu
 import com.phoneuse.ui.fold.FoldLayoutPolicy
 
@@ -420,32 +421,20 @@ fun ChatScreen(
     }
 
     if (armFullControl) {
-        AlertDialog(
-            onDismissRequest = { armFullControl = false },
-            containerColor = c.surface,
-            shape = RoundedCornerShape(22.dp),
-            title = { Text(tr("Full control for this task?", "이번 작업을 전권으로 실행할까요?", "本次任务全权执行？"), fontSize = 18.sp, fontWeight = FontWeight.Bold, color = c.text) },
-            text = {
-                Text(
-                    tr(
-                        "This task will not ask before sending, paying, deleting or changing security settings. Passwords and verification codes still need you; memory writes still ask.",
-                        "이번 작업은 보내기·결제·삭제·보안 설정 변경 전에 묻지 않아요. 비밀번호와 인증번호는 직접 입력해야 하고, 기억 저장은 그대로 물어봐요.",
-                        "本次任务在发送、付款、删除或修改安全设置前都不再询问。密码和验证码仍需你亲自输入；记忆写入仍会确认。",
-                    ),
-                    fontSize = 14.sp,
-                    lineHeight = 21.sp,
-                    color = c.text2,
-                )
+        PuAlert(
+            title = tr("Full control for this task?", "이번 작업을 전권으로 실행할까요?", "本次任务全权执行？"),
+            body = tr(
+                "This task will not ask before sending, paying, deleting or changing security settings. Passwords and verification codes still need you; memory writes still ask.",
+                "이번 작업은 보내기·결제·삭제·보안 설정 변경 전에 묻지 않아요. 비밀번호와 인증번호는 직접 입력해야 하고, 기억 저장은 그대로 물어봐요.",
+                "本次任务在发送、付款、删除或修改安全设置前都不再询问。密码和验证码仍需你亲自输入；记忆写入仍会确认。",
+            ),
+            confirm = tr("Turn on", "켜기", "开启"),
+            onConfirm = {
+                armFullControl = false
+                fullControl = true
             },
-            confirmButton = {
-                TextButton(onClick = {
-                    armFullControl = false
-                    fullControl = true
-                }) { Text(tr("Turn on", "켜기", "开启"), color = c.danger, fontWeight = FontWeight.SemiBold) }
-            },
-            dismissButton = {
-                TextButton(onClick = { armFullControl = false }) { Text(tr("Cancel", "취소"), color = c.text) }
-            },
+            onDismiss = { armFullControl = false },
+            destructive = true,
         )
     }
 }

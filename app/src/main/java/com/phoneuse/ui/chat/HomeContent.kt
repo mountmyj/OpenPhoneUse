@@ -33,6 +33,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.buildAnnotatedString
@@ -123,7 +124,15 @@ fun HomeContent(
             delay(60_000L - value % 60_000L)
         }
     }
-    BoxWithConstraints(modifier) {
+    BoxWithConstraints(
+        modifier.background(
+            Brush.verticalGradient(
+                0f to c.accentSoft.copy(alpha = if (c.dark) 0.45f else 0.6f),
+                0.36f to c.bg,
+                1f to c.bg,
+            ),
+        ),
+    ) {
         val wide = maxWidth >= WIDE_HOME
         val initial = remember(wide) { TodayLayout.default(wide) }
         val layout = savedLayout ?: initial
@@ -153,6 +162,7 @@ fun HomeContent(
                 TodayHomeHeader(
                     date = homeDateLine(now, zone), editing = editing, ready = layoutReady,
                     onEdit = { edit(null) }, onAdd = { picker = true },
+                    scroll = scroll,
                 )
 
                 val nudges = remember(nudgeLog, now) { NudgeLog.active(nudgeLog, now) }

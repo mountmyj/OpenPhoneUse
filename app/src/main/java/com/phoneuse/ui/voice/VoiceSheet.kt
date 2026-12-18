@@ -17,6 +17,8 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
@@ -65,23 +67,23 @@ fun VoiceSheet(voice: VoiceInput, autoStart: Boolean, onDismiss: () -> Unit) {
             enter = fadeIn(tween(200)) + slideInVertically(tween(260)) { it / 3 },
             exit = fadeOut(tween(150)) + slideOutVertically(tween(150)) { it / 3 },
         ) {
-            val shape = RoundedCornerShape(28.dp)
+            val shape = RoundedCornerShape(16.dp)
             Column(
                 Modifier
                     .padding(8.dp)
                     .widthIn(max = 560.dp)
                     .fillMaxWidth()
-                    // Like the side-button sheet: a neutral shadow, never a coloured glow.
-                    .shadow(16.dp, shape, ambientColor = Color(0x2E14161A), spotColor = Color(0x2E14161A))
+                    .shadow(4.dp, shape, ambientColor = c.shadow, spotColor = c.shadow)
                     .clip(shape)
                     .background(c.surface)
                     // Taps inside the card must not reach the scrim.
                     .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) {}
                     .semantics { paneTitle = tr("Voice input", "음성 입력") }
-                    .padding(start = 14.dp, end = 14.dp, top = 10.dp, bottom = 22.dp),
+                    .padding(start = 14.dp, end = 14.dp, top = 8.dp, bottom = 22.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(14.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
+                Box(Modifier.width(38.dp).height(5.dp).clip(RoundedCornerShape(3.dp)).background(c.inputBorder))
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
                     IconBtn(PuIcons.Close, tr("Cancel voice input", "음성 입력 취소"), onDismiss, tint = pu.textSub, iconSize = 20.dp)
                 }

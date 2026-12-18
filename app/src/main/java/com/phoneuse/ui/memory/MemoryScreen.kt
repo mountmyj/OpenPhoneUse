@@ -34,6 +34,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Snackbar
 import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
@@ -54,6 +55,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
@@ -75,6 +77,7 @@ import com.phoneuse.ui.theme.IconBtn
 import com.phoneuse.ui.theme.MonoStyle
 import com.phoneuse.ui.theme.PlexSans
 import com.phoneuse.ui.theme.PuIcons
+import com.phoneuse.ui.theme.PuAlert
 import com.phoneuse.ui.theme.pu
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
@@ -182,7 +185,7 @@ fun MemoryScreen(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 if (onBack != null) IconBtn(PuIcons.Back, tr("Back", "뒤로"), onBack) else Spacer(Modifier.width(44.dp))
-                Text(tr("Memory", "메모리"), Modifier.weight(1f), fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = c.text, textAlign = TextAlign.Center)
+                Text(tr("Memory", "메모리"), Modifier.weight(1f), fontSize = 17.sp, fontWeight = FontWeight.SemiBold, color = c.text, textAlign = TextAlign.Center)
                 IconBtn(PuIcons.Plus, tr("Add memory", "기억 추가"), { adding = true })
             }
         }
@@ -248,7 +251,15 @@ fun MemoryScreen(
                 }
             }
         }
-        SnackbarHost(snackbar, Modifier.fillMaxWidth())
+        SnackbarHost(snackbar, Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp)) { data ->
+            Snackbar(
+                snackbarData = data,
+                shape = RoundedCornerShape(12.dp),
+                containerColor = c.text,
+                contentColor = c.bg,
+                actionColor = if (c.dark) c.accent else Color(0xFF64D2FF),
+            )
+        }
     }
 
     if (adding || editing != null) {
@@ -324,14 +335,14 @@ private fun SmallButton(text: String, primary: Boolean, onClick: () -> Unit) {
 @Composable
 private fun SearchField(value: String, onChange: (String) -> Unit, placeholder: String) {
     val c = pu
-    val shape = RoundedCornerShape(14.dp)
+    val shape = RoundedCornerShape(10.dp)
     Box(
         Modifier
             .fillMaxWidth()
             .height(44.dp)
             .clip(shape)
             .background(c.surface)
-            .border(1.dp, c.line, shape)
+            .border(0.5.dp, c.line, shape)
             .padding(horizontal = 14.dp)
             .semantics { contentDescription = tr("Search memories", "기억 검색") },
         contentAlignment = Alignment.CenterStart,
@@ -382,7 +393,7 @@ private fun MemoryRow(
     onConfirm: () -> Unit,
 ) {
     val c = pu
-    val r = 18.dp
+    val r = 12.dp
     val shape = RoundedCornerShape(
         topStart = if (first) r else 0.dp, topEnd = if (first) r else 0.dp,
         bottomStart = if (last) r else 0.dp, bottomEnd = if (last) r else 0.dp,
@@ -395,7 +406,7 @@ private fun MemoryRow(
             .clip(shape)
             .background(if (guess) c.guessBg else c.surface),
     ) {
-        if (!first) Box(Modifier.fillMaxWidth().height(1.dp).background(c.lineSoft))
+        if (!first) Box(Modifier.fillMaxWidth().padding(start = 16.dp).height(0.5.dp).background(c.line))
         Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 8.dp, top = 12.dp, bottom = 12.dp), verticalAlignment = Alignment.Top) {
             Column(Modifier.weight(1f)) {
                 Text(m.text, fontSize = 14.5.sp, lineHeight = 21.sp, color = c.text)
@@ -410,7 +421,11 @@ private fun MemoryRow(
             var menu by remember { mutableStateOf(false) }
             Box {
                 IconBtn(PuIcons.More, tr("Edit or delete this memory", "이 기억 고치거나 지우기"), { menu = true }, Modifier.size(40.dp), tint = c.textSub, iconSize = 18.dp)
-                DropdownMenu(expanded = menu, onDismissRequest = { menu = false }, containerColor = c.surface) {
+                DropdownMenu(
+                    expanded = menu, onDismissRequest = { menu = false },
+                    shape = RoundedCornerShape(14.dp), containerColor = c.surface,
+                    tonalElevation = 0.dp, shadowElevation = 10.dp,
+                ) {
                     DropdownMenuItem(text = { Text(tr("Edit", "고치기"), color = c.text) }, onClick = {
                         menu = false
                         onEdit()
@@ -455,45 +470,37 @@ private fun MemoryEditDialog(
     val c = pu
     var text by rememberSaveable { mutableStateOf(initialText) }
     var kind by rememberSaveable { mutableStateOf(initialKind) }
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        containerColor = c.surface,
-        shape = RoundedCornerShape(22.dp),
-        title = { Text(title, fontSize = 18.sp, fontWeight = FontWeight.Bold, color = c.text) },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                val shape = RoundedCornerShape(14.dp)
-                Box(
-                    Modifier
-                        .fillMaxWidth()
-                        .heightIn(min = 88.dp)
-                        .clip(shape)
-                        .border(1.dp, c.inputBorder, shape)
-                        .padding(horizontal = 14.dp, vertical = 12.dp),
-                ) {
-                    if (text.isEmpty()) Text(tr("e.g. Mom's birthday is Nov 20", "예: 엄마 생신은 11월 20일"), fontSize = 15.sp, color = c.textSub)
-                    BasicTextField(
-                        text,
-                        { text = it.take(MemoryStore.MAX_TEXT) },
-                        textStyle = TextStyle(fontFamily = PlexSans, fontSize = 15.sp, lineHeight = 22.sp, color = c.text),
-                        cursorBrush = SolidColor(c.accent),
-                        modifier = Modifier.fillMaxWidth().semantics { contentDescription = tr("Memory text", "기억 내용") },
-                    )
-                }
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    for (k in MemoryKind.entries.filter { it != MemoryKind.APP_TIP || initialKind == MemoryKind.APP_TIP }) {
-                        Tab(k.label, null, kind == k) { kind = k }
-                    }
+    PuAlert(
+        title = title,
+        confirm = tr("Save", "저장", "保存"),
+        onConfirm = { if (text.isNotBlank()) onSave(text, kind) },
+        onDismiss = onDismiss,
+    ) {
+        Column(Modifier.padding(top = 12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            val shape = RoundedCornerShape(10.dp)
+            Box(
+                Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 88.dp)
+                    .clip(shape)
+                    .background(c.bg)
+                    .border(0.5.dp, c.line, shape)
+                    .padding(horizontal = 12.dp, vertical = 10.dp),
+            ) {
+                if (text.isEmpty()) Text(tr("e.g. Mom's birthday is Nov 20", "예: 엄마 생신은 11월 20일", "例如：妈妈的生日是 11 月 20 日"), fontSize = 15.sp, color = c.textSub)
+                BasicTextField(
+                    text,
+                    { text = it.take(MemoryStore.MAX_TEXT) },
+                    textStyle = TextStyle(fontFamily = PlexSans, fontSize = 15.sp, lineHeight = 22.sp, color = c.text),
+                    cursorBrush = SolidColor(c.accent),
+                    modifier = Modifier.fillMaxWidth().semantics { contentDescription = tr("Memory text", "기억 내용", "记忆内容") },
+                )
+            }
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                for (k in MemoryKind.entries.filter { it != MemoryKind.APP_TIP || initialKind == MemoryKind.APP_TIP }) {
+                    Tab(k.label, null, kind == k) { kind = k }
                 }
             }
-        },
-        confirmButton = {
-            TextButton(onClick = { onSave(text, kind) }, enabled = text.isNotBlank()) {
-                Text(tr("Save", "저장"), color = if (text.isNotBlank()) c.text else c.textSub, fontWeight = FontWeight.SemiBold, fontSize = 15.sp)
-            }
-        },
-        dismissButton = {
-            TextButton(onClick = onDismiss) { Text(tr("Cancel", "취소"), color = c.text, fontSize = 15.sp) }
-        },
-    )
+        }
+    }
 }

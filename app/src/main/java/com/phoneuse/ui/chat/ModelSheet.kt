@@ -102,11 +102,11 @@ fun ModelSheet(
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-        shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
+        shape = RoundedCornerShape(topStart = 16.dp, topEnd = 16.dp),
         containerColor = pu.surface,
         scrimColor = pu.scrim,
         dragHandle = {
-            Box(Modifier.padding(top = 10.dp, bottom = 10.dp).size(36.dp, 4.dp).clip(RoundedCornerShape(2.dp)).background(pu.inputBorder))
+            Box(Modifier.padding(top = 10.dp, bottom = 10.dp).size(36.dp, 5.dp).clip(RoundedCornerShape(3.dp)).background(pu.inputBorder))
         },
     ) {
         ModelSettingsContent(model, fast, effort, onModel, onFast, onEffort, Modifier.padding(start = 16.dp, end = 16.dp, bottom = 28.dp), choices, auto, onAuto)

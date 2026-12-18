@@ -45,11 +45,14 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import com.phoneuse.app.ControlSpeed
 import com.phoneuse.app.FontSize
 import com.phoneuse.app.QuietHours
@@ -104,6 +107,9 @@ import com.phoneuse.ui.theme.PuIcons
 import com.phoneuse.ui.theme.PuRadio
 import com.phoneuse.ui.theme.PuSwitch
 import com.phoneuse.ui.theme.Segmented
+import com.phoneuse.ui.theme.PuAction
+import com.phoneuse.ui.theme.PuActionSheet
+import com.phoneuse.ui.theme.PuAlert
 import com.phoneuse.ui.theme.pu
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -249,12 +255,21 @@ fun SettingsScreen(
             .background(c.bg)
             .windowInsetsPadding(WindowInsets.ime.union(WindowInsets.navigationBars).only(WindowInsetsSides.Bottom)),
     ) {
+        val collapsed by remember { derivedStateOf { scrollState.value > 72 } }
+        val barTitleAlpha by animateFloatAsState(if (collapsed) 1f else 0f, label = "settingsBarTitle")
         Row(
             Modifier.fillMaxWidth().height(56.dp).padding(start = 6.dp, end = 6.dp, top = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             IconBtn(PuIcons.Back, tr("Back", "뒤로"), onBack)
-            Text(tr("Settings", "설정"), Modifier.weight(1f), fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = c.text, textAlign = TextAlign.Center)
+            Text(
+                tr("Settings", "설정"),
+                Modifier.weight(1f).graphicsLayer { alpha = barTitleAlpha },
+                fontSize = 17.sp,
+                fontWeight = FontWeight.SemiBold,
+                color = c.text,
+                textAlign = TextAlign.Center,
+            )
             Spacer(Modifier.width(44.dp))
         }
 
@@ -262,8 +277,16 @@ fun SettingsScreen(
             Modifier
                 .weight(1f)
                 .verticalScroll(scrollState)
-                .padding(start = 16.dp, end = 16.dp, top = 6.dp, bottom = 24.dp),
+                .padding(start = 16.dp, end = 16.dp, top = 0.dp, bottom = 24.dp),
         ) {
+            Text(
+                tr("Settings", "설정"),
+                Modifier.padding(start = 4.dp, top = 2.dp, bottom = 6.dp),
+                fontSize = 34.sp,
+                fontWeight = FontWeight.Bold,
+                letterSpacing = (-0.4).sp,
+                color = c.text,
+            )
             AccountCard(settings, http, account, scope = scope, onAccountChanged = onAccountChanged, onOpenUsage = onOpenUsage)
 
             Section("AI")
@@ -449,57 +472,34 @@ fun SettingsScreen(
     }
 
     if (themeDialog) {
-        AlertDialog(
-            onDismissRequest = { themeDialog = false },
-            containerColor = c.surface,
-            shape = RoundedCornerShape(22.dp),
-            title = { Text(tr("Theme", "테마"), fontSize = 18.sp, fontWeight = FontWeight.Bold, color = c.text) },
-            text = {
-                Column {
-                    for ((mode, label) in THEME_OPTIONS) {
-                        Row(
-                            Modifier
-                                .fillMaxWidth()
-                                .height(48.dp)
-                                .clip(RoundedCornerShape(12.dp))
-                                .selectable(selected = mode == theme, role = Role.RadioButton) {
-                                    scope.launch { settings.setThemeMode(mode) }
-                                    themeDialog = false
-                                }
-                                .padding(horizontal = 8.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            PuRadio(mode == theme)
-                            Spacer(Modifier.width(12.dp))
-                            Text(label, fontSize = 15.sp, color = c.text)
-                        }
-                    }
+        PuActionSheet(
+            title = tr("Theme", "테마", "主题"),
+            actions = THEME_OPTIONS.map { (mode, label) ->
+                PuAction(if (mode == theme) "✓ $label" else label) {
+                    scope.launch { settings.setThemeMode(mode) }
+                    themeDialog = false
                 }
             },
-            confirmButton = {
-                TextButton(onClick = { themeDialog = false }) { Text(tr("Close", "닫기"), color = c.text) }
-            },
+            onDismiss = { themeDialog = false },
         )
     }
     if (oneTapDialog) {
-        AlertDialog(
-            onDismissRequest = { oneTapDialog = false },
-            containerColor = c.surface,
-            shape = RoundedCornerShape(22.dp),
-            title = { Text(tr("One-tap setup", "한 번에 설정", "一键授权"), fontSize = 18.sp, fontWeight = FontWeight.Bold, color = c.text) },
-            text = {
-                Column(Modifier.verticalScroll(rememberScrollState())) {
-                    OneTapGrantPanel(
-                        resumeTick = resumeTick,
-                        onGranted = { permissions = Permissions.check(context) },
-                        showTitle = false,
-                    )
-                }
-            },
-            confirmButton = {
-                TextButton(onClick = { oneTapDialog = false }) { Text(tr("Close", "닫기"), color = c.text) }
-            },
-        )
+        PuAlert(
+            title = tr("One-tap setup", "한 번에 설정", "一键授权"),
+            confirm = tr("Close", "닫기", "关闭"),
+            onConfirm = { oneTapDialog = false },
+            onDismiss = { oneTapDialog = false },
+            dismiss = null,
+            maxWidth = 340.dp,
+        ) {
+            Column(Modifier.fillMaxWidth().padding(top = 8.dp).verticalScroll(rememberScrollState())) {
+                OneTapGrantPanel(
+                    resumeTick = resumeTick,
+                    onGranted = { permissions = Permissions.check(context) },
+                    showTitle = false,
+                )
+            }
+        }
     }
     choice?.let { open ->
         val close = { choice = null }
@@ -556,26 +556,16 @@ fun SettingsScreen(
         }
     }
     shorten?.let { (days, count) ->
-        AlertDialog(
-            onDismissRequest = { shorten = null },
-            containerColor = c.surface,
-            shape = RoundedCornerShape(22.dp),
-            title = { Text(tr("Delete $count chats?", "대화 ${count}개를 지울까요?", "删除 $count 个聊天？"), fontSize = 18.sp, fontWeight = FontWeight.Bold, color = c.text) },
-            text = {
-                Text(
-                    tr("Shortening the retention to ‘${label(RETENTION_LABELS, days)}’ deletes $count older chats right away. This can't be undone.", "보관 기간을 ‘${label(RETENTION_LABELS, days)}’로 줄이면 그보다 오래된 대화 ${count}개가 바로 지워져요. 되돌릴 수 없어요.", "将保留期限缩短为“${label(RETENTION_LABELS, days)}”会立即删除 $count 个更早的聊天。此操作无法撤销。"),
-                    fontSize = 14.sp, lineHeight = 20.sp, color = c.textSub,
-                )
+        PuAlert(
+            title = tr("Delete $count chats?", "대화 ${count}개를 지울까요?", "删除 $count 个聊天？"),
+            body = tr("Shortening the retention to ‘${label(RETENTION_LABELS, days)}’ deletes $count older chats right away. This can't be undone.", "보관 기간을 ‘${label(RETENTION_LABELS, days)}’로 줄이면 그보다 오래된 대화 ${count}개가 바로 지워져요. 되돌릴 수 없어요.", "将保留期限缩短为“${label(RETENTION_LABELS, days)}”会立即删除 $count 个更早的聊天。此操作无法撤销。"),
+            confirm = tr("Delete and change", "지우고 바꾸기", "删除并更改"),
+            onConfirm = {
+                shorten = null
+                scope.launch { settings.setRetentionDays(days) }
             },
-            confirmButton = {
-                TextButton(onClick = {
-                    shorten = null
-                    scope.launch { settings.setRetentionDays(days) }
-                }) { Text(tr("Delete and change", "지우고 바꾸기"), color = c.danger, fontWeight = FontWeight.SemiBold, fontSize = 15.sp) }
-            },
-            dismissButton = {
-                TextButton(onClick = { shorten = null }) { Text(tr("Cancel", "취소"), color = c.text, fontSize = 15.sp) }
-            },
+            onDismiss = { shorten = null },
+            destructive = true,
         )
     }
     if (deleteAllDialog) {
@@ -671,73 +661,61 @@ private fun StyleDialog(initial: Personalization, onSave: (Personalization) -> U
     var name by rememberSaveable { mutableStateOf(initial.callName) }
     var polite by rememberSaveable { mutableStateOf(initial.polite) }
     var length by rememberSaveable { mutableStateOf(initial.length) }
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        containerColor = c.surface,
-        shape = RoundedCornerShape(22.dp),
-        title = { Text(tr("Tone and name", "말투와 호칭"), fontSize = 18.sp, fontWeight = FontWeight.Bold, color = c.text) },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                Text(tr("Name to call you", "부를 이름"), fontSize = 12.5.sp, fontWeight = FontWeight.Bold, color = c.textSub)
-                DialogField(name, { name = it.take(30) }, tr("e.g. Alex", "예: 지민님"), 48.dp, singleLine = true, label = tr("Name to call you", "부를 이름"))
-                Text(tr("Tone", "말투"), fontSize = 12.5.sp, fontWeight = FontWeight.Bold, color = c.textSub)
-                Segmented(listOf(true to tr("Formal", "존댓말"), false to tr("Casual", "반말")), polite, { polite = it })
-                Text(tr("Answer length", "답 길이"), fontSize = 12.5.sp, fontWeight = FontWeight.Bold, color = c.textSub)
-                Segmented(AnswerLength.entries.map { it to it.label }, length, { length = it })
-            }
+    PuAlert(
+        title = tr("Tone and name", "말투와 호칭", "语气与称呼"),
+        confirm = tr("Save", "저장", "保存"),
+        onConfirm = {
+            onSave(initial.copy(callName = name.trim(), polite = polite, length = length))
+            onDismiss()
         },
-        confirmButton = {
-            TextButton(onClick = {
-                onSave(initial.copy(callName = name.trim(), polite = polite, length = length))
-                onDismiss()
-            }) { Text(tr("Save", "저장"), color = c.text, fontWeight = FontWeight.SemiBold, fontSize = 15.sp) }
-        },
-        dismissButton = {
-            TextButton(onClick = onDismiss) { Text(tr("Cancel", "취소"), color = c.text, fontSize = 15.sp) }
-        },
-    )
+        onDismiss = onDismiss,
+        maxWidth = 340.dp,
+    ) {
+        Column(Modifier.fillMaxWidth().padding(top = 10.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Text(tr("Name to call you", "부를 이름", "对你的称呼"), fontSize = 12.5.sp, fontWeight = FontWeight.Bold, color = c.textSub)
+            DialogField(name, { name = it.take(30) }, tr("e.g. Alex", "예: 지민님", "例如：小明"), 48.dp, singleLine = true, label = tr("Name to call you", "부를 이름", "对你的称呼"))
+            Text(tr("Tone", "말투", "语气"), fontSize = 12.5.sp, fontWeight = FontWeight.Bold, color = c.textSub)
+            Segmented(listOf(true to tr("Formal", "존댓말", "礼貌"), false to tr("Casual", "반말", "随意")), polite, { polite = it })
+            Text(tr("Answer length", "답 길이", "回答长度"), fontSize = 12.5.sp, fontWeight = FontWeight.Bold, color = c.textSub)
+            Segmented(AnswerLength.entries.map { it to it.label }, length, { length = it })
+        }
+    }
 }
 
 @Composable
 private fun AboutDialog(initial: String, onSave: (String) -> Unit, onDismiss: () -> Unit) {
     val c = pu
     var text by rememberSaveable { mutableStateOf(initial) }
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        containerColor = c.surface,
-        shape = RoundedCornerShape(22.dp),
-        title = { Text(tr("Tell me about you", "나에 대해 알려주기"), fontSize = 18.sp, fontWeight = FontWeight.Bold, color = c.text) },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text(tr("Always used when answering. Write only what you want me to know, like your job, where you live or your interests.", "답할 때 늘 참고해요. 직업, 사는 곳, 관심사처럼 알려주고 싶은 것만 써 주세요."), fontSize = 12.5.sp, lineHeight = 18.sp, color = c.textSub)
-                DialogField(
-                    text,
-                    { text = it.take(Personalization.ABOUT_MAX) },
-                    tr("e.g. I work as a developer in Seattle. I hike on weekends.", "예: 판교에서 개발자로 일해요. 주말엔 등산을 다녀요."),
-                    140.dp,
-                    singleLine = false,
-                    label = tr("About you", "나에 대해"),
-                )
-                Text(
-                    "${text.length} / ${Personalization.ABOUT_MAX}",
-                    Modifier.fillMaxWidth(),
-                    style = MonoStyle,
-                    fontSize = 12.sp,
-                    color = c.textSub,
-                    textAlign = TextAlign.End,
-                )
-            }
+    PuAlert(
+        title = tr("Tell me about you", "나에 대해 알려주기", "介绍一下你自己"),
+        confirm = tr("Save", "저장", "保存"),
+        onConfirm = {
+            onSave(text.trim())
+            onDismiss()
         },
-        confirmButton = {
-            TextButton(onClick = {
-                onSave(text.trim())
-                onDismiss()
-            }) { Text(tr("Save", "저장"), color = c.text, fontWeight = FontWeight.SemiBold, fontSize = 15.sp) }
-        },
-        dismissButton = {
-            TextButton(onClick = onDismiss) { Text(tr("Cancel", "취소"), color = c.text, fontSize = 15.sp) }
-        },
-    )
+        onDismiss = onDismiss,
+        maxWidth = 340.dp,
+    ) {
+        Column(Modifier.fillMaxWidth().padding(top = 10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text(tr("Always used when answering. Write only what you want me to know, like your job, where you live or your interests.", "답할 때 늘 참고해요. 직업, 사는 곳, 관심사처럼 알려주고 싶은 것만 써 주세요.", "回答时始终参考。只写你希望我知道的内容，例如职业、居住地或兴趣。"), fontSize = 12.5.sp, lineHeight = 18.sp, color = c.textSub)
+            DialogField(
+                text,
+                { text = it.take(Personalization.ABOUT_MAX) },
+                tr("e.g. I work as a developer in Seattle. I hike on weekends.", "예: 판교에서 개발자로 일해요. 주말엔 등산을 다녀요.", "例如：我在上海做开发，周末喜欢徒步。"),
+                140.dp,
+                singleLine = false,
+                label = tr("About you", "나에 대해", "关于你"),
+            )
+            Text(
+                "${text.length} / ${Personalization.ABOUT_MAX}",
+                Modifier.fillMaxWidth(),
+                style = MonoStyle,
+                fontSize = 12.sp,
+                color = c.textSub,
+                textAlign = TextAlign.End,
+            )
+        }
+    }
 }
 
 
@@ -804,19 +782,17 @@ private fun AccountCard(
     }
 
     if (planWelcome) {
-        AlertDialog(
-            onDismissRequest = { planWelcome = false },
-            containerColor = c.surface,
-            shape = RoundedCornerShape(22.dp),
-            title = { Text(tr("You're using your ChatGPT plan", "ChatGPT 요금제를 사용하고 있어요"), fontSize = 18.sp, fontWeight = FontWeight.Bold, color = c.text) },
-            text = {
-                Text(
-                    tr("Eligible AI requests in this app use your ChatGPT plan. You can manage usage in ChatGPT settings. ", "이 앱의 AI 요청은 ChatGPT 요금제를 사용해요. 사용량은 ChatGPT 설정에서 관리할 수 있어요. ") + backgroundUseNote(),
-                    fontSize = 14.sp, lineHeight = 20.sp, color = c.text2,
-                )
+        PuAlert(
+            title = tr("You're using your ChatGPT plan", "ChatGPT 요금제를 사용하고 있어요", "正在使用你的 ChatGPT 套餐"),
+            body = tr("Eligible AI requests in this app use your ChatGPT plan. You can manage usage in ChatGPT settings. ", "이 앱의 AI 요청은 ChatGPT 요금제를 사용해요. 사용량은 ChatGPT 설정에서 관리할 수 있어요. ", "本应用中符合条件的 AI 请求会使用你的 ChatGPT 套餐。你可以在 ChatGPT 设置中管理用量。") + backgroundUseNote(),
+            confirm = tr("Got it", "확인", "知道了"),
+            onConfirm = { planWelcome = false },
+            onDismiss = { planWelcome = false },
+            dismiss = tr("Manage usage", "사용량 관리", "管理用量"),
+            onDismissClick = {
+                planWelcome = false
+                openUsage()
             },
-            confirmButton = { TextButton(onClick = { planWelcome = false }) { Text(tr("Got it", "확인"), color = c.text, fontSize = 15.sp) } },
-            dismissButton = { TextButton(onClick = openUsage) { Text(tr("Manage usage", "사용량 관리"), color = c.textSub, fontSize = 15.sp) } },
         )
     }
 
@@ -1116,16 +1092,16 @@ private fun Section(title: String) {
 
 @Composable
 private fun Group(content: @Composable ColumnScope.() -> Unit) {
-    val shape = RoundedCornerShape(18.dp)
+    val shape = RoundedCornerShape(12.dp)
     Column(
-        Modifier.fillMaxWidth().clip(shape).background(pu.surface).border(1.dp, pu.line, shape),
+        Modifier.fillMaxWidth().clip(shape).background(pu.surface).border(0.5.dp, pu.line, shape),
         content = content,
     )
 }
 
 @Composable
 private fun RowDivider(first: Boolean) {
-    if (!first) Box(Modifier.fillMaxWidth().height(1.dp).background(pu.lineSoft))
+    if (!first) Box(Modifier.fillMaxWidth().padding(start = 16.dp).height(0.5.dp).background(pu.line))
 }
 
 /** A row with its current value on the right; [sub] goes under the title, [dot] before the value, [mono] for times. */
@@ -1158,7 +1134,7 @@ private fun ValueRow(
             Box(Modifier.size(8.dp).clip(RoundedCornerShape(4.dp)).background(dot))
             Spacer(Modifier.width(6.dp))
         }
-        Text(value, style = if (mono) MonoStyle else TextStyle.Default, fontSize = 13.5.sp, color = c.textSub)
+        Text(value, style = if (mono) MonoStyle else TextStyle(fontFamily = PlexSans), fontSize = 13.5.sp, color = c.textSub)
         Text(" ›", fontSize = 13.5.sp, color = c.textSub)
     }
 }
@@ -1186,7 +1162,7 @@ private fun PermissionsPage(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             IconBtn(PuIcons.Back, tr("Back", "뒤로"), onBack)
-            Text(tr("Phone permissions", "폰 권한"), Modifier.weight(1f), fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = c.text, textAlign = TextAlign.Center)
+            Text(tr("Phone permissions", "폰 권한"), Modifier.weight(1f), fontSize = 17.sp, fontWeight = FontWeight.SemiBold, color = c.text, textAlign = TextAlign.Center)
             Spacer(Modifier.width(44.dp))
         }
         Column(
@@ -1361,40 +1337,16 @@ private fun <T> ChoiceDialog(
     note: String? = null,
     onSelect: (T) -> Unit,
 ) {
-    val c = pu
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        containerColor = c.surface,
-        shape = RoundedCornerShape(22.dp),
-        title = { Text(title, fontSize = 18.sp, fontWeight = FontWeight.Bold, color = c.text) },
-        text = {
-            Column(Modifier.verticalScroll(rememberScrollState())) {
-                if (note != null) {
-                    Text(note, Modifier.padding(bottom = 8.dp), fontSize = 12.5.sp, lineHeight = 18.sp, color = c.textSub)
-                }
-                for ((value, label) in options) {
-                    Row(
-                        Modifier
-                            .fillMaxWidth()
-                            .height(48.dp)
-                            .clip(RoundedCornerShape(12.dp))
-                            .selectable(selected = value == selected, role = Role.RadioButton) {
-                                onSelect(value)
-                                onDismiss()
-                            }
-                            .padding(horizontal = 8.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        PuRadio(value == selected)
-                        Spacer(Modifier.width(12.dp))
-                        Text(label, fontSize = 15.sp, color = c.text)
-                    }
-                }
+    PuActionSheet(
+        title = title,
+        message = note,
+        actions = options.map { (value, label) ->
+            PuAction(if (value == selected) "✓ $label" else label) {
+                onSelect(value)
+                onDismiss()
             }
         },
-        confirmButton = {
-            TextButton(onClick = onDismiss) { Text(tr("Close", "닫기"), color = c.text) }
-        },
+        onDismiss = onDismiss,
     )
 }
 

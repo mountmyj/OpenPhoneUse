@@ -74,6 +74,8 @@ import com.phoneuse.ui.theme.PuButton
 import com.phoneuse.ui.theme.ButtonKind
 import com.phoneuse.ui.theme.PuIcons
 import com.phoneuse.ui.theme.PuSwitch
+import com.phoneuse.ui.theme.PuAlert
+import com.phoneuse.ui.theme.pressable
 import com.phoneuse.ui.theme.pu
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -174,7 +176,7 @@ fun RoutineBuilderScreen(
     ) {
         Row(Modifier.fillMaxWidth().height(56.dp).padding(start = 6.dp, end = 6.dp, top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
             IconBtn(PuIcons.Close, tr("Close", "닫기"), onClose)
-            Text(if (editingSaved != null) tr("Edit routine", "루틴 고치기") else tr("New routine", "새 루틴"), Modifier.weight(1f), fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = c.text, textAlign = TextAlign.Center)
+            Text(if (editingSaved != null) tr("Edit routine", "루틴 고치기") else tr("New routine", "새 루틴"), Modifier.weight(1f), fontSize = 17.sp, fontWeight = FontWeight.SemiBold, color = c.text, textAlign = TextAlign.Center)
             if (editingSaved != null) IconBtn(PuIcons.Trash, tr("Delete routine", "루틴 삭제"), { confirmDelete = true }) else Spacer(Modifier.width(44.dp))
         }
         Column(
@@ -374,17 +376,16 @@ fun RoutineBuilderScreen(
         }
     }
     if (confirmDelete && editingSaved != null) {
-        AlertDialog(
-            onDismissRequest = { confirmDelete = false },
-            title = { Text(tr("Delete this routine?", "루틴을 지울까요?")) },
-            text = { Text(tr("‘${d.title}’ will be deleted. Chat history stays.", "‘${d.title}’ 루틴이 지워져요. 대화 기록은 남아요.", "“${d.title}”将被删除，对话记录会保留。")) },
-            confirmButton = {
-                TextButton({
-                    confirmDelete = false
-                    scope.launch { if (system.edit { delete(editingSaved) }) onSaved() else Toast.makeText(context, tr("Couldn't save", "저장하지 못했어요"), Toast.LENGTH_SHORT).show() }
-                }) { Text(tr("Delete", "삭제")) }
+        PuAlert(
+            title = tr("Delete this routine?", "루틴을 지울까요?", "删除这个例行任务？"),
+            body = tr("‘${d.title}’ will be deleted. Chat history stays.", "‘${d.title}’ 루틴이 지워져요. 대화 기록은 남아요.", "“${d.title}”将被删除，对话记录会保留。"),
+            confirm = tr("Delete", "삭제", "删除"),
+            onConfirm = {
+                confirmDelete = false
+                scope.launch { if (system.edit { delete(editingSaved) }) onSaved() else Toast.makeText(context, tr("Couldn't save", "저장하지 못했어요"), Toast.LENGTH_SHORT).show() }
             },
-            dismissButton = { TextButton({ confirmDelete = false }) { Text(tr("Cancel", "취소")) } },
+            onDismiss = { confirmDelete = false },
+            destructive = true,
         )
     }
 }
@@ -424,24 +425,26 @@ private fun AppPicker(onDismiss: () -> Unit, onPick: (String, String) -> Unit) {
     val apps = remember(context) { launchableApps(context) }
     var query by remember { mutableStateOf("") }
     val shown = apps.filter { query.isBlank() || it.first.contains(query.trim(), ignoreCase = true) }
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text(tr("Choose app", "앱 고르기")) },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Field(query, { query = it }, tr("App name", "앱 이름"), Modifier.fillMaxWidth())
-                LazyColumn(Modifier.heightIn(max = 360.dp), contentPadding = PaddingValues(vertical = 4.dp)) {
-                    items(shown, key = { it.second }) { (label, pkg) ->
-                        Text(
-                            label,
-                            Modifier.fillMaxWidth().clickable(role = Role.Button) { onPick(label, pkg) }.padding(vertical = 10.dp),
-                            fontSize = 15.sp,
-                            color = pu.text,
-                        )
-                    }
+    PuAlert(
+        title = tr("Choose app", "앱 고르기", "选择应用"),
+        confirm = tr("Close", "닫기", "关闭"),
+        onConfirm = onDismiss,
+        onDismiss = onDismiss,
+        dismiss = null,
+        maxWidth = 340.dp,
+    ) {
+        Column(Modifier.fillMaxWidth().padding(top = 10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Field(query, { query = it }, tr("App name", "앱 이름", "应用名称"), Modifier.fillMaxWidth())
+            LazyColumn(Modifier.heightIn(max = 360.dp), contentPadding = PaddingValues(vertical = 4.dp)) {
+                items(shown, key = { it.second }) { (label, pkg) ->
+                    Text(
+                        label,
+                        Modifier.fillMaxWidth().pressable(onClick = { onPick(label, pkg) }, role = Role.Button).padding(vertical = 10.dp),
+                        fontSize = 15.sp,
+                        color = pu.text,
+                    )
                 }
             }
-        },
-        confirmButton = { TextButton(onDismiss) { Text(tr("Close", "닫기")) } },
-    )
+        }
+    }
 }

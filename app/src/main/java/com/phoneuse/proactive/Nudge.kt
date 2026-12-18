@@ -10,22 +10,51 @@ import java.time.LocalTime
  * the notification's header ("OpenPhoneUse · 아침 브리핑"); [sub] the switch's second line.
  */
 @Serializable
-enum class NudgeKind(private val labelEn: String, private val labelKo: String, private val subEn: String, private val subKo: String) {
-    BRIEFING("Morning briefing", "아침 브리핑", "Weather · schedule · parcels · overnight notifications", "날씨 · 일정 · 택배 · 밤사이 알림"),
+enum class NudgeKind(
+    private val labelEn: String,
+    private val labelKo: String,
+    private val labelZh: String,
+    private val subEn: String,
+    private val subKo: String,
+    private val subZh: String,
+) {
+    BRIEFING(
+        "Morning briefing", "아침 브리핑", "早晨简报",
+        "Weather · schedule · parcels · overnight notifications", "날씨 · 일정 · 택배 · 밤사이 알림", "天气 · 日程 · 快递 · 夜间通知",
+    ),
     LEAVE(
-        "Time to leave", "출발 알림",
+        "Time to leave", "출발 알림", "该出发了",
         "For events with a place, 10 minutes before you need to go · places are looked up on OpenStreetMap",
         "장소가 있는 일정, 나갈 시간 10분 전 · 장소는 OpenStreetMap에서 찾아요",
+        "带地点的日程，在你需要出发前 10 分钟提醒 · 地点通过 OpenStreetMap 查询",
     ),
-    REPLY("Unanswered reply", "답장 잊음", "When a 1:1 message has sat for over 3 hours", "1:1 메시지가 3시간 넘게 그대로일 때"),
-    ANNIVERSARY("Anniversaries", "기념일", "Birthdays and anniversaries you saved, 3 days before and the morning of", "기억해 둔 생일·기념일 3일 전, 당일 아침"),
-    DELIVERY("Parcels · payments", "택배 · 결제", "Arrivals right away, payments as a daily total at 9 PM", "도착은 바로, 결제는 밤 9시에 하루 합계"),
-    UNUSUAL_PAYMENT("Unusual payment", "평소와 다른 결제", "Right away when it is over 3x the usual at the same place", "같은 곳 평균의 3배가 넘으면 바로"),
-    TODO("To-do deadline", "할 일 기한", "Things you said, like \"I have to do ~ by tomorrow\"", "“내일까지 ~해야 해”라고 말한 것"),
-    ROUTINE("Repeated request → routine suggestion", "반복하는 부탁 → 루틴 제안", "When you make the same request more than 3 times a week", "같은 부탁을 일주일에 3번 넘게 하면");
+    REPLY(
+        "Unanswered reply", "답장 잊음", "还没回复",
+        "When a 1:1 message has sat for over 3 hours", "1:1 메시지가 3시간 넘게 그대로일 때", "一对一消息超过 3 小时没有回复",
+    ),
+    ANNIVERSARY(
+        "Anniversaries", "기념일", "纪念日",
+        "Birthdays and anniversaries you saved, 3 days before and the morning of", "기억해 둔 생일·기념일 3일 전, 당일 아침", "你保存的生日和纪念日，提前 3 天和当天早晨提醒",
+    ),
+    DELIVERY(
+        "Parcels · payments", "택배 · 결제", "快递 · 支付",
+        "Arrivals right away, payments as a daily total at 9 PM", "도착은 바로, 결제는 밤 9시에 하루 합계", "快递到达立即提醒，支付在晚上 9 点汇总当天",
+    ),
+    UNUSUAL_PAYMENT(
+        "Unusual payment", "평소와 다른 결제", "异常支付",
+        "Right away when it is over 3x the usual at the same place", "같은 곳 평균의 3배가 넘으면 바로", "同一地点超过平时 3 倍时立即提醒",
+    ),
+    TODO(
+        "To-do deadline", "할 일 기한", "待办到期",
+        "Things you said, like \"I have to do ~ by tomorrow\"", "“내일까지 ~해야 해”라고 말한 것", "你说过的事，比如“明天之前得做完……”",
+    ),
+    ROUTINE(
+        "Repeated request → routine suggestion", "반복하는 부탁 → 루틴 제안", "重复请求 → 例行任务建议",
+        "When you make the same request more than 3 times a week", "같은 부탁을 일주일에 3번 넘게 하면", "一周内提出同一请求超过 3 次时",
+    );
 
-    val label: String get() = tr(labelEn, labelKo)
-    val sub: String get() = tr(subEn, subKo)
+    val label: String get() = tr(labelEn, labelKo, labelZh)
+    val sub: String get() = tr(subEn, subKo, subZh)
 }
 
 /**
@@ -51,7 +80,7 @@ data class NudgeAction(
     companion object {
         fun prompt(label: String, text: String) = NudgeAction(label, prompt = text)
 
-        fun later() = NudgeAction(tr("Later", "나중에"))
+        fun later() = NudgeAction(tr("Later", "나중에", "稍后"))
     }
 }
 

@@ -79,6 +79,8 @@ import com.phoneuse.ui.theme.PlexSans
 import com.phoneuse.ui.theme.PuButton
 import com.phoneuse.ui.theme.PuIcons
 import com.phoneuse.ui.theme.PuSwitch
+import com.phoneuse.ui.theme.PuTextButton
+import com.phoneuse.ui.theme.PuAlert
 import com.phoneuse.ui.theme.pu
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
@@ -232,7 +234,7 @@ fun ConnectorsScreen(connectors: Connectors, resumeTick: Int, onBack: () -> Unit
             verticalAlignment = Alignment.CenterVertically,
         ) {
             IconBtn(PuIcons.Back, tr("Back", "뒤로"), onBack)
-            Text(tr("Connectors", "커넥터"), Modifier.weight(1f), fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = c.text, textAlign = TextAlign.Center)
+            Text(tr("Connectors", "커넥터"), Modifier.weight(1f), fontSize = 17.sp, fontWeight = FontWeight.SemiBold, color = c.text, textAlign = TextAlign.Center)
             Spacer(Modifier.width(44.dp))
         }
         Column(
@@ -336,7 +338,7 @@ fun ConnectorsScreen(connectors: Connectors, resumeTick: Int, onBack: () -> Unit
             if (job != null && busy != null) {
                 Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(horizontal = 4.dp)) {
                     Text(tr("When the browser opens, finish signing in", "브라우저가 열리면 로그인을 마쳐 주세요"), Modifier.weight(1f), fontSize = 12.5.sp, color = c.text2)
-                    TextButton(onClick = { job?.cancel() }) { Text(tr("Cancel", "취소"), color = c.text, fontSize = 13.sp) }
+                    PuTextButton(tr("Cancel", "취소"), { job?.cancel() }, color = c.text, fontSize = 13)
                 }
             }
         }
@@ -543,44 +545,44 @@ private fun GoogleDialog(
     val c = pu
     var clientId by remember { mutableStateOf(savedClientId) }
     var secret by remember { mutableStateOf("") }
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        containerColor = c.surface,
-        shape = RoundedCornerShape(22.dp),
-        title = { Text(tr("Connect Google", "Google 연결"), fontSize = 18.sp, fontWeight = FontWeight.Bold, color = c.text) },
-        text = {
-            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                if (connected) {
-                    Text(tr("Connected", "연결됨") + (email?.let { " · $it" } ?: ""), fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = c.success)
-                    Text(tr("Uses Gmail reading and drafts, and Drive search. Sending mail is always confirmed.", "Gmail 읽기·초안, 드라이브 검색을 써요. 메일 보내기는 항상 확인받아요."), fontSize = 12.5.sp, lineHeight = 18.sp, color = c.textSub)
-                }
-                Text(
-                    GoogleOAuth.GUIDE,
-                    Modifier.clip(RoundedCornerShape(10.dp)).background(c.sunken).padding(horizontal = 10.dp, vertical = 8.dp),
-                    fontSize = 12.5.sp,
-                    lineHeight = 18.sp,
-                    color = c.text2,
-                )
-                Field(clientId, { clientId = it.trim() }, tr("Client ID (…apps.googleusercontent.com)", "클라이언트 ID (…apps.googleusercontent.com)"), tr("Google client ID", "Google 클라이언트 ID"))
-                Field(secret, { secret = it.trim() }, if (connected) tr("Client secret (only to change it)", "클라이언트 보안 비밀번호 (바꿀 때만)") else tr("Client secret", "클라이언트 보안 비밀번호"), tr("Google client secret", "Google 클라이언트 보안 비밀번호"), secret = true)
-                if (busy) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text(tr("Finish signing in to Google in your browser", "브라우저에서 Google 로그인을 마쳐 주세요"), Modifier.weight(1f), fontSize = 13.sp, color = c.text2)
-                        TextButton(onClick = onCancel) { Text(tr("Cancel", "취소"), color = c.text, fontSize = 13.sp) }
-                    }
-                }
-                PuButton(
-                    if (connected) tr("Reconnect", "다시 연결") else tr("Connect with Google", "Google로 연결"),
-                    { onConnect(clientId, secret.ifEmpty { null }) },
-                    Modifier.fillMaxWidth(),
-                    enabled = GoogleOAuth.looksLikeClientId(clientId),
-                    loading = busy,
-                )
-                if (connected) PuButton(tr("Disconnect", "연결 끊기"), onDisconnect, Modifier.fillMaxWidth(), kind = ButtonKind.OUTLINE, enabled = !busy)
+    PuAlert(
+        title = tr("Connect Google", "Google 연결", "连接 Google"),
+        confirm = tr("Close", "닫기", "关闭"),
+        onConfirm = onDismiss,
+        onDismiss = onDismiss,
+        dismiss = null,
+        maxWidth = 340.dp,
+    ) {
+        Column(Modifier.fillMaxWidth().padding(top = 10.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            if (connected) {
+                Text(tr("Connected", "연결됨", "已连接") + (email?.let { " · $it" } ?: ""), fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = c.success)
+                Text(tr("Uses Gmail reading and drafts, and Drive search. Sending mail is always confirmed.", "Gmail 읽기·초안, 드라이브 검색을 써요. 메일 보내기는 항상 확인받아요.", "使用 Gmail 读取、草稿和 Drive 搜索；发送邮件前始终会确认。"), fontSize = 12.5.sp, lineHeight = 18.sp, color = c.textSub)
             }
-        },
-        confirmButton = { TextButton(onClick = onDismiss) { Text(tr("Close", "닫기"), color = c.text, fontSize = 15.sp) } },
-    )
+            Text(
+                GoogleOAuth.GUIDE,
+                Modifier.clip(RoundedCornerShape(10.dp)).background(c.sunken).padding(horizontal = 10.dp, vertical = 8.dp),
+                fontSize = 12.5.sp,
+                lineHeight = 18.sp,
+                color = c.text2,
+            )
+            Field(clientId, { clientId = it.trim() }, tr("Client ID (…apps.googleusercontent.com)", "클라이언트 ID (…apps.googleusercontent.com)"), tr("Google client ID", "Google 클라이언트 ID"))
+            Field(secret, { secret = it.trim() }, if (connected) tr("Client secret (only to change it)", "클라이언트 보안 비밀번호 (바꿀 때만)") else tr("Client secret", "클라이언트 보안 비밀번호"), tr("Google client secret", "Google 클라이언트 보안 비밀번호"), secret = true)
+            if (busy) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(tr("Finish signing in to Google in your browser", "브라우저에서 Google 로그인을 마쳐 주세요", "请在浏览器中完成 Google 登录"), Modifier.weight(1f), fontSize = 13.sp, color = c.text2)
+                    PuTextButton(tr("Cancel", "취소", "取消"), onCancel, color = c.accent, fontSize = 13)
+                }
+            }
+            PuButton(
+                if (connected) tr("Reconnect", "다시 연결", "重新连接") else tr("Connect with Google", "Google로 연결", "使用 Google 连接"),
+                { onConnect(clientId, secret.ifEmpty { null }) },
+                Modifier.fillMaxWidth(),
+                enabled = GoogleOAuth.looksLikeClientId(clientId),
+                loading = busy,
+            )
+            if (connected) PuButton(tr("Disconnect", "연결 끊기", "断开连接"), onDisconnect, Modifier.fillMaxWidth(), kind = ButtonKind.OUTLINE, enabled = !busy)
+        }
+    }
 }
 
 @Composable
@@ -597,34 +599,34 @@ private fun ServerDialog(
 ) {
     val c = pu
     var token by remember { mutableStateOf("") }
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        containerColor = c.surface,
-        shape = RoundedCornerShape(22.dp),
-        title = { Text(server.name, fontSize = 18.sp, fontWeight = FontWeight.Bold, color = c.text) },
-        text = {
-            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Text(server.url, fontSize = 12.5.sp, color = c.textSub)
-                val auth = when {
-                    server.oauth != null -> tr("Signed in", "로그인됨")
-                    server.token != null -> tr("Using token", "토큰 사용 중")
-                    else -> tr("No authentication", "인증 없음")
-                }
-                Text(listOfNotNull(status, auth).joinToString(" · "), fontSize = 13.5.sp, color = c.text)
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(tr("Enabled", "사용"), Modifier.weight(1f), fontSize = 15.sp, color = c.text)
-                    PuSwitch(server.enabled, onEnabled, tr("Enable ${server.name}", "${server.name} 사용"))
-                }
-                PuButton(tr("Sign in with browser", "브라우저로 로그인"), onLogin, Modifier.fillMaxWidth(), loading = busy)
-                Text(tr("For servers that can't sign in, paste an access token to connect.", "로그인이 안 되는 서버는 발급받은 토큰을 붙여 넣어 연결해요."), fontSize = 12.5.sp, lineHeight = 18.sp, color = c.textSub)
-                Field(token, { token = it.trim() }, tr("Bearer token", "Bearer 토큰"), tr("${server.name} token", "${server.name} 토큰"), secret = true)
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    PuButton(tr("Connect with token", "토큰으로 연결"), { onToken(token) }, Modifier.weight(1f), kind = ButtonKind.OUTLINE, enabled = token.isNotEmpty() && !busy)
-                    PuButton(tr("Check again", "다시 확인"), onTest, Modifier.weight(1f), kind = ButtonKind.OUTLINE, enabled = !busy)
-                }
-                PuButton(tr("Delete", "삭제"), onRemove, Modifier.fillMaxWidth(), kind = ButtonKind.DANGER, enabled = !busy)
+    PuAlert(
+        title = server.name,
+        confirm = tr("Close", "닫기", "关闭"),
+        onConfirm = onDismiss,
+        onDismiss = onDismiss,
+        dismiss = null,
+        maxWidth = 340.dp,
+    ) {
+        Column(Modifier.fillMaxWidth().padding(top = 10.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Text(server.url, fontSize = 12.5.sp, color = c.textSub)
+            val auth = when {
+                server.oauth != null -> tr("Signed in", "로그인됨", "已登录")
+                server.token != null -> tr("Using token", "토큰 사용 중", "使用令牌")
+                else -> tr("No authentication", "인증 없음", "无需认证")
             }
-        },
-        confirmButton = { TextButton(onClick = onDismiss) { Text(tr("Close", "닫기"), color = c.text, fontSize = 15.sp) } },
-    )
+            Text(listOfNotNull(status, auth).joinToString(" · "), fontSize = 13.5.sp, color = c.text)
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(tr("Enabled", "사용", "启用"), Modifier.weight(1f), fontSize = 15.sp, color = c.text)
+                PuSwitch(server.enabled, onEnabled, tr("Enable ${server.name}", "${server.name} 사용", "启用 ${server.name}"))
+            }
+            PuButton(tr("Sign in with browser", "브라우저로 로그인", "用浏览器登录"), onLogin, Modifier.fillMaxWidth(), loading = busy)
+            Text(tr("For servers that can't sign in, paste an access token to connect.", "로그인이 안 되는 서버는 발급받은 토큰을 붙여 넣어 연결해요.", "无法登录的服务器可粘贴访问令牌连接。"), fontSize = 12.5.sp, lineHeight = 18.sp, color = c.textSub)
+            Field(token, { token = it.trim() }, tr("Bearer token", "Bearer 토큰", "Bearer 令牌"), tr("${server.name} token", "${server.name} 토큰", "${server.name} 令牌"), secret = true)
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                PuButton(tr("Connect with token", "토큰으로 연결", "用令牌连接"), { onToken(token) }, Modifier.weight(1f), kind = ButtonKind.OUTLINE, enabled = token.isNotEmpty() && !busy)
+                PuButton(tr("Check again", "다시 확인", "重新检查"), onTest, Modifier.weight(1f), kind = ButtonKind.OUTLINE, enabled = !busy)
+            }
+            PuButton(tr("Delete", "삭제", "删除"), onRemove, Modifier.fillMaxWidth(), kind = ButtonKind.DANGER, enabled = !busy)
+        }
+    }
 }

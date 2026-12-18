@@ -161,6 +161,8 @@ object Zh {
         "Keep long text or code here and paste it into any app. The assistant can write and read the same docs." to "把长文或代码存在这里，再粘贴到任何 App。助手也能读写同样的文档。",
         "New doc" to "新建文档",
         "Edit doc" to "编辑文档",
+        "Delete doc" to "删除文档",
+        "Delete this doc?" to "删除这篇文档？",
         "Name" to "名称",
         "Save" to "保存",
         "Couldn't save" to "保存失败",

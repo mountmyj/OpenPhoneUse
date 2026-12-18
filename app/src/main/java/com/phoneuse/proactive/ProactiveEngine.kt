@@ -168,8 +168,8 @@ object ProactiveEngine {
         val replies = s.notifications.count { it.postedAt >= overnightFrom && s.needsReply(it) }
         val body = BriefingText.body(todayEvents, parcels, replies, now.zone)
         val actions = buildList {
-            add(NudgeAction.prompt(tr("Today at a glance", "오늘 한눈에"), BriefingText.TODAY_PROMPT))
-            if (replies > 0) add(NudgeAction.prompt(tr("See replies", "답장 보기"), BriefingText.REPLY_PROMPT))
+            add(NudgeAction.prompt(tr("Today at a glance", "오늘 한눈에", "今日概览"), BriefingText.TODAY_PROMPT))
+            if (replies > 0) add(NudgeAction.prompt(tr("See replies", "답장 보기", "查看回复"), BriefingText.REPLY_PROMPT))
         }
         return listOf(Nudge(NudgeKind.BRIEFING, BriefingText.TITLE, body, actions, at, at + 3 * HOUR_MS + 30 * 60_000L, "briefing:$day"))
     }
@@ -185,13 +185,22 @@ object ProactiveEngine {
             tr(
                 "Leave at ${hm(depart, now.zone)} to reach ${e.title.trim().take(20)} by ${hm(depart + travelMs, now.zone)}",
                 "${hm(depart, now.zone)}에 나가면 ${e.title.trim().take(20)} ${hm(depart + travelMs, now.zone)} 도착",
+                "${hm(depart, now.zone)} 出发，${hm(depart + travelMs, now.zone)} 前到达${e.title.trim().take(20)}",
             ),
-            tr("About ${est.minutes} min to $place · estimated from the distance", "${place}까지 약 ${est.minutes}분 · 거리로 어림한 시간이에요"),
+            tr(
+                "About ${est.minutes} min to $place · estimated from the distance",
+                "${place}까지 약 ${est.minutes}분 · 거리로 어림한 시간이에요",
+                "到${place}约 ${est.minutes} 分钟 · 按距离估算",
+            ),
             listOf(
-                NudgeAction(tr("Map app", "지도 앱"), lat = est.lat, lng = est.lng, place = place),
+                NudgeAction(tr("Map app", "지도 앱", "地图应用"), lat = est.lat, lng = est.lng, place = place),
                 NudgeAction.prompt(
-                    tr("Send \"10 min late\"", "10분 늦는다고 보내기"),
-                    tr("Write a message saying I'll be 10 minutes late to the ${hm(e.startsAt, now.zone)} event", "${hm(e.startsAt, now.zone)} 일정에 10분 늦는다고 알릴 메시지 써줘"),
+                    tr("Send \"10 min late\"", "10분 늦는다고 보내기", "发送“晚到 10 分钟”"),
+                    tr(
+                        "Write a message saying I'll be 10 minutes late to the ${hm(e.startsAt, now.zone)} event",
+                        "${hm(e.startsAt, now.zone)} 일정에 10분 늦는다고 알릴 메시지 써줘",
+                        "写一条消息，说我赶不上 ${hm(e.startsAt, now.zone)} 的日程，会晚 10 分钟到",
+                    ),
                 ),
             ),
             dueAt = depart - LEAVE_NOTICE_MS,
@@ -207,12 +216,16 @@ object ProactiveEngine {
             val at = hm(n.postedAt, now.zone)
             Nudge(
                 NudgeKind.REPLY,
-                tr("You haven't replied to $who yet", "${who}님에게 아직 답장 안 했어요"),
-                tr("${n.appLabel.take(20)} · message from $at", "${n.appLabel.take(20)} · ${at}에 온 메시지"),
+                tr("You haven't replied to $who yet", "${who}님에게 아직 답장 안 했어요", "你还没回复${who}"),
+                tr("${n.appLabel.take(20)} · message from $at", "${n.appLabel.take(20)} · ${at}에 온 메시지", "${n.appLabel.take(20)} · ${at} 收到的消息"),
                 listOf(
                     NudgeAction.prompt(
-                        tr("Write reply", "답장 쓰기"),
-                        tr("Draft a reply to the 1:1 message that arrived in ${n.appLabel.take(20)} at $at", "${n.appLabel.take(20)}에서 ${at}에 온 1:1 메시지에 보낼 답장 초안 써줘"),
+                        tr("Write reply", "답장 쓰기", "写回复"),
+                        tr(
+                            "Draft a reply to the 1:1 message that arrived in ${n.appLabel.take(20)} at $at",
+                            "${n.appLabel.take(20)}에서 ${at}에 온 1:1 메시지에 보낼 답장 초안 써줘",
+                            "为 ${n.appLabel.take(20)} 在 ${at} 收到的一对一消息起草一条回复",
+                        ),
                     ),
                 ),
                 dueAt = n.postedAt + REPLY_AFTER_MS,
@@ -235,8 +248,14 @@ object ProactiveEngine {
                     val at = ms(today.atTime(ANNIVERSARY_BEFORE_AT), now.zone)
                     add(
                         Nudge(
-                            NudgeKind.ANNIVERSARY, tr("3 days to go · $dayText", "기념일이 3일 남았어요 · $dayText"), text,
-                            listOf(NudgeAction.prompt(tr("Pick a gift", "선물 고르기"), tr("$text — help me pick a gift", "$text — 선물 고르는 것 도와줘")), NudgeAction.later()),
+                            NudgeKind.ANNIVERSARY, tr("3 days to go · $dayText", "기념일이 3일 남았어요 · $dayText", "还有 3 天 · $dayText"), text,
+                            listOf(
+                                NudgeAction.prompt(
+                                    tr("Pick a gift", "선물 고르기", "挑选礼物"),
+                                    tr("$text — help me pick a gift", "$text — 선물 고르는 것 도와줘", "$text — 帮我挑个礼物"),
+                                ),
+                                NudgeAction.later(),
+                            ),
                             at, endOf(today, now.zone), "anniversary:${m.id}:$day:before",
                         ),
                     )
@@ -245,8 +264,18 @@ object ProactiveEngine {
                     val at = ms(today.atTime(settings.briefingAt), now.zone)
                     add(
                         Nudge(
-                            NudgeKind.ANNIVERSARY, tr("It's today · $dayText", "오늘이에요 · $dayText"), text,
-                            listOf(NudgeAction.prompt(tr("Draft greeting", "축하 문자 초안"), tr("$text — it's today. Draft a greeting message", "$text — 오늘이야. 축하 문자 초안 써줘")), NudgeAction.later()),
+                            NudgeKind.ANNIVERSARY, tr("It's today · $dayText", "오늘이에요 · $dayText", "就是今天 · $dayText"), text,
+                            listOf(
+                                NudgeAction.prompt(
+                                    tr("Draft greeting", "축하 문자 초안", "起草祝福"),
+                                    tr(
+                                        "$text — it's today. Draft a greeting message",
+                                        "$text — 오늘이야. 축하 문자 초안 써줘",
+                                        "$text — 就是今天，帮我写一条祝福消息",
+                                    ),
+                                ),
+                                NudgeAction.later(),
+                            ),
                             at, endOf(today, now.zone), "anniversary:${m.id}:$day:day",
                         ),
                     )
@@ -261,16 +290,16 @@ object ProactiveEngine {
             if (p.stage != ParcelStage.OUT_FOR_DELIVERY && p.stage != ParcelStage.DELIVERED && p.stage != ParcelStage.PICKUP_READY) continue
             if (nowMs - p.at > 12 * HOUR_MS) continue
             val title = when (p.stage) {
-                ParcelStage.DELIVERED -> tr("Your parcel has arrived", "택배가 도착했어요")
-                ParcelStage.PICKUP_READY -> tr("Your parcel is ready for pickup", "택배를 찾아가세요")
-                else -> tr("Your parcel arrives today", "택배가 오늘 와요")
+                ParcelStage.DELIVERED -> tr("Your parcel has arrived", "택배가 도착했어요", "快递已送达")
+                ParcelStage.PICKUP_READY -> tr("Your parcel is ready for pickup", "택배를 찾아가세요", "快递可以取件了")
+                else -> tr("Your parcel arrives today", "택배가 오늘 와요", "快递今天送达")
             }
             add(
                 Nudge(
                     NudgeKind.DELIVERY,
                     title,
                     "${parcelName(p)} · ${p.stage.label()}",
-                    if (p.stage == ParcelStage.DELIVERED) emptyList() else listOf(NudgeAction.prompt(tr("Where is it?", "어디쯤 왔어?"), PARCEL_PROMPT)),
+                    if (p.stage == ParcelStage.DELIVERED) emptyList() else listOf(NudgeAction.prompt(tr("Where is it?", "어디쯤 왔어?", "到哪了？"), PARCEL_PROMPT)),
                     p.at, p.at + 12 * HOUR_MS, "parcel:${p.id}:${p.stage.wire}",
                 ),
             )
@@ -281,15 +310,24 @@ object ProactiveEngine {
         val today = todayAll.filter { it.currency == currency }
         if (today.isNotEmpty()) {
             val at = ms(day.atTime(SPENDING_AT), now.zone)
-            val top = today.groupBy { it.merchant ?: tr("Unknown", "알 수 없음") }.mapValues { (_, v) -> v.sumOf { it.amountMinor } }.entries
+            val top = today.groupBy { it.merchant ?: tr("Unknown", "알 수 없음", "未知") }.mapValues { (_, v) -> v.sumOf { it.amountMinor } }.entries
                 .sortedByDescending { it.value }.take(3).joinToString(", ") { "${it.key.take(16)} ${Money.format(it.value, currency)}" }
             val total = Money.format(today.sumOf { it.amountMinor }, currency)
             add(
                 Nudge(
                     NudgeKind.DELIVERY,
-                    tr("${today.size} ${if (today.size == 1) "payment" else "payments"} today · $total", "오늘 결제 ${today.size}건 · $total"),
+                    tr(
+                        "${today.size} ${if (today.size == 1) "payment" else "payments"} today · $total",
+                        "오늘 결제 ${today.size}건 · $total",
+                        "今日 ${today.size} 笔支付 · $total",
+                    ),
                     top,
-                    listOf(NudgeAction.prompt(tr("See details", "내역 보기"), tr("Summarize today's payments", "오늘 결제 내역 정리해줘"))),
+                    listOf(
+                        NudgeAction.prompt(
+                            tr("See details", "내역 보기", "查看明细"),
+                            tr("Summarize today's payments", "오늘 결제 내역 정리해줘", "汇总一下今天的支付"),
+                        ),
+                    ),
                     at, endOf(day, now.zone), "spending:$day",
                 ),
             )
@@ -307,9 +345,18 @@ object ProactiveEngine {
             val amount = Money.format(p.amountMinor, p.currency)
             val avg = Money.format(average, p.currency)
             Nudge(
-                NudgeKind.UNUSUAL_PAYMENT, tr("Larger payment than usual", "평소보다 큰 결제예요"),
-                tr("${merchant.take(16)} $amount · usually $avg", "${merchant.take(16)} $amount · 평소 $avg"),
-                listOf(NudgeAction.prompt(tr("See payments", "결제 내역 보기"), tr("Check my recent payments", "최근 결제 내역 확인해줘"))),
+                NudgeKind.UNUSUAL_PAYMENT, tr("Larger payment than usual", "평소보다 큰 결제예요", "一笔比平时大的支付"),
+                tr(
+                    "${merchant.take(16)} $amount · usually $avg",
+                    "${merchant.take(16)} $amount · 평소 $avg",
+                    "${merchant.take(16)} $amount · 平时 $avg",
+                ),
+                listOf(
+                    NudgeAction.prompt(
+                        tr("See payments", "결제 내역 보기", "查看支付"),
+                        tr("Check my recent payments", "최근 결제 내역 확인해줘", "查看我最近的支付"),
+                    ),
+                ),
                 p.at, p.at + 12 * HOUR_MS, "payment:${p.id}",
             )
         }
@@ -321,8 +368,14 @@ object ProactiveEngine {
             if (MemoryDates.due(m, now.zone) != today) return@mapNotNull null
             val text = m.text.trim().take(MEMORY_CHARS)
             Nudge(
-                NudgeKind.TODO, tr("Something is due today", "오늘까지 할 일이 있어요"), text,
-                listOf(NudgeAction.prompt(tr("Do it together", "같이 하기"), tr("$text — it's due today. Help me", "$text — 오늘까지야. 도와줘")), NudgeAction.later()),
+                NudgeKind.TODO, tr("Something is due today", "오늘까지 할 일이 있어요", "今天有事项到期"), text,
+                listOf(
+                    NudgeAction.prompt(
+                        tr("Do it together", "같이 하기", "一起处理"),
+                        tr("$text — it's due today. Help me", "$text — 오늘까지야. 도와줘", "$text — 今天到期，帮帮我"),
+                    ),
+                    NudgeAction.later(),
+                ),
                 ms(today.atTime(settings.briefingAt), now.zone), endOf(today, now.zone), "todo:${m.id}:$today",
             )
         }
@@ -339,12 +392,20 @@ object ProactiveEngine {
                 val hours = asks.map { local(it.at, now.zone).hour }.sorted()
                 val hour = hours[hours.size / 2]
                 Nudge(
-                    NudgeKind.ROUTINE, tr("A request you make often", "자주 하는 부탁이에요"),
-                    tr("“$sentence” · ${asks.size} times this week, ${bandEn(key.second)}", "“$sentence” · 이번 주 ${asks.size}번, ${key.second}에"),
+                    NudgeKind.ROUTINE, tr("A request you make often", "자주 하는 부탁이에요", "你经常提出的请求"),
+                    tr(
+                        "“$sentence” · ${asks.size} times this week, ${bandEn(key.second)}",
+                        "“$sentence” · 이번 주 ${asks.size}번, ${key.second}에",
+                        "“$sentence” · 本周 ${asks.size} 次，${bandZh(key.second)}",
+                    ),
                     listOf(
                         NudgeAction.prompt(
-                            tr("Make it a routine", "루틴으로 만들기"),
-                            tr("${BriefingText.ROUTINE_PROMPT_EN} at ${"%02d".format(hour)}:00: $sentence", "루틴 만들어줘: 매일 ${hour}시에 $sentence"),
+                            tr("Make it a routine", "루틴으로 만들기", "设为例行任务"),
+                            tr(
+                                "${BriefingText.ROUTINE_PROMPT_EN} at ${"%02d".format(hour)}:00: $sentence",
+                                "루틴 만들어줘: 매일 ${hour}시에 $sentence",
+                                "做个例行任务：每天 ${"%02d".format(hour)}:00：$sentence",
+                            ),
                         ),
                     ),
                     latest.at, latest.at + 7 * DAY_MS, "routine:${key.first}:${key.second}",
@@ -359,7 +420,8 @@ object ProactiveEngine {
 
     const val PARCEL_PROMPT_KO = "오늘 오는 택배 어디쯤 왔어?"
     const val PARCEL_PROMPT_EN = "Where are the parcels arriving today?"
-    val PARCEL_PROMPT: String get() = tr(PARCEL_PROMPT_EN, PARCEL_PROMPT_KO)
+    const val PARCEL_PROMPT_ZH = "今天到的快递到哪了？"
+    val PARCEL_PROMPT: String get() = tr(PARCEL_PROMPT_EN, PARCEL_PROMPT_KO, PARCEL_PROMPT_ZH)
     private const val MEMORY_CHARS = 60
 
     private fun ms(t: ZonedDateTime) = t.toInstant().toEpochMilli()
@@ -374,10 +436,23 @@ object ProactiveEngine {
 
     private fun weekday(d: LocalDate) = d.dayOfWeek.getDisplayName(TextStyle.FULL, Locale.KOREAN)
 
-    /** "11월 5일 목요일", or "Thu, Nov 5". */
-    private fun dayText(day: LocalDate): String =
-        if (Lang.korean) "${day.monthValue}월 ${day.dayOfMonth}일 ${weekday(day)}"
-        else day.format(java.time.format.DateTimeFormatter.ofPattern("EEE, MMM d", Locale.ENGLISH))
+    /** "11월 5일 목요일", "Thu, Nov 5", or "11月5日 周四". */
+    private fun dayText(day: LocalDate): String = when {
+        Lang.korean -> "${day.monthValue}월 ${day.dayOfMonth}일 ${weekday(day)}"
+        Lang.chinese -> {
+            val week = when (day.dayOfWeek) {
+                java.time.DayOfWeek.MONDAY -> "周一"
+                java.time.DayOfWeek.TUESDAY -> "周二"
+                java.time.DayOfWeek.WEDNESDAY -> "周三"
+                java.time.DayOfWeek.THURSDAY -> "周四"
+                java.time.DayOfWeek.FRIDAY -> "周五"
+                java.time.DayOfWeek.SATURDAY -> "周六"
+                java.time.DayOfWeek.SUNDAY -> "周日"
+            }
+            "${day.monthValue}月${day.dayOfMonth}日 $week"
+        }
+        else -> day.format(java.time.format.DateTimeFormatter.ofPattern("EEE, MMM d", Locale.ENGLISH))
+    }
 
     /** AskKinds.band (kept Korean in the data) as "in the morning". */
     private fun bandEn(band: String): String = when (band) {
@@ -387,36 +462,60 @@ object ProactiveEngine {
         else -> "at night"
     }
 
+    /** AskKinds.band as "早上 / 下午 / 傍晚 / 晚上". */
+    private fun bandZh(band: String): String = when (band) {
+        "아침" -> "早上"
+        "낮" -> "下午"
+        "저녁" -> "傍晚"
+        else -> "晚上"
+    }
+
     /** The currency most of [payments] are in (KRW when there are none). */
     fun mainCurrency(payments: List<PaymentRecord>): String =
         payments.groupingBy { it.currency }.eachCount().maxByOrNull { it.value }?.key ?: "KRW"
 
     /** "CJ대한통운", else what was ordered, else "택배". */
-    fun parcelName(p: ParcelRecord): String = p.carrier ?: p.itemHint?.take(20) ?: tr("Parcel", "택배")
+    fun parcelName(p: ParcelRecord): String = p.carrier ?: p.itemHint?.take(20) ?: tr("Parcel", "택배", "快递")
 }
 
 /** The briefing's own text (the weather line is added later by the one model call, when it works). */
 object BriefingText {
-    val TITLE: String get() = tr("Good morning", "좋은 아침이에요")
+    val TITLE: String get() = tr("Good morning", "좋은 아침이에요", "早上好")
     const val TODAY_PROMPT_KO = "오늘 날씨, 일정, 택배, 밤사이 알림 한눈에 정리해줘"
     const val TODAY_PROMPT_EN = "Give me today's weather, schedule, parcels and overnight notifications at a glance"
+    const val TODAY_PROMPT_ZH = "把今天的天气、日程、快递和夜间通知一键盘点给我"
     const val REPLY_PROMPT_KO = "답장 필요한 알림 요약해줘"
     const val REPLY_PROMPT_EN = "Summarize the notifications that need a reply"
+    const val REPLY_PROMPT_ZH = "汇总需要回复的通知"
     const val ROUTINE_PROMPT_EN = "Make a routine: every day"
-    val TODAY_PROMPT: String get() = tr(TODAY_PROMPT_EN, TODAY_PROMPT_KO)
-    val REPLY_PROMPT: String get() = tr(REPLY_PROMPT_EN, REPLY_PROMPT_KO)
+    val TODAY_PROMPT: String get() = tr(TODAY_PROMPT_EN, TODAY_PROMPT_KO, TODAY_PROMPT_ZH)
+    val REPLY_PROMPT: String get() = tr(REPLY_PROMPT_EN, REPLY_PROMPT_KO, REPLY_PROMPT_ZH)
 
     /** "10:00 팀 회의, 15:00 치과. 택배 1개 오늘 도착. 밤사이 답장 필요한 메시지 2개." */
     fun body(events: List<UpcomingEvent>, parcels: Int, replies: Int, zone: ZoneId): String {
         val parts = ArrayList<String>()
         if (events.isEmpty()) {
-            parts += tr("Nothing left on your schedule today.", "오늘 남은 일정은 없어요.")
+            parts += tr("Nothing left on your schedule today.", "오늘 남은 일정은 없어요.", "今天没有剩下的日程。")
         } else {
             val shown = events.take(2).joinToString(", ") { "${ProactiveEngine.hm(it.startsAt, zone)} ${it.title.trim().take(16)}" }
-            parts += if (events.size > 2) tr("$shown and ${events.size - 2} more.", "$shown 외 ${events.size - 2}개.") else "$shown."
+            parts += if (events.size > 2) {
+                tr("$shown and ${events.size - 2} more.", "$shown 외 ${events.size - 2}개.", "$shown 等 ${events.size - 2} 项。")
+            } else "$shown."
         }
-        if (parcels > 0) parts += tr(if (parcels == 1) "1 parcel arriving today." else "$parcels parcels arriving today.", "택배 ${parcels}개 오늘 도착.")
-        if (replies > 0) parts += tr(if (replies == 1) "1 message needs a reply from overnight." else "$replies messages need a reply from overnight.", "밤사이 답장 필요한 메시지 ${replies}개.")
+        if (parcels > 0) {
+            parts += tr(
+                if (parcels == 1) "1 parcel arriving today." else "$parcels parcels arriving today.",
+                "택배 ${parcels}개 오늘 도착.",
+                if (parcels == 1) "今天有 1 个快递送达。" else "今天有 $parcels 个快递送达。",
+            )
+        }
+        if (replies > 0) {
+            parts += tr(
+                if (replies == 1) "1 message needs a reply from overnight." else "$replies messages need a reply from overnight.",
+                "밤사이 답장 필요한 메시지 ${replies}개.",
+                if (replies == 1) "夜间有 1 条消息需要回复。" else "夜间有 $replies 条消息需要回复。",
+            )
+        }
         return parts.joinToString(" ")
     }
 
@@ -425,12 +524,13 @@ object BriefingText {
      * only. Nothing from notifications, messages or the calendar goes in, and the answer is only shown (cleaned by
      * [weatherLine]); it never enters a conversation, so the web text cannot steer anything.
      */
-    val WEATHER_INSTRUCTIONS: String get() = if (Lang.korean) {
-        "You write one short Korean line about today's weather for a phone notification: the sky, the low→high " +
+    val WEATHER_INSTRUCTIONS: String get() = when {
+        Lang.korean -> "You write one short Korean line about today's weather for a phone notification: the sky, the low→high " +
             "temperature in °C and whether an umbrella is needed, e.g. \"맑음 4°→13°, 우산 필요 없어요\". " +
             "At most 40 characters. No links, no sources, no other text. Search the web for today's forecast."
-    } else {
-        "You write one short English line about today's weather for a phone notification: the sky, the low→high " +
+        Lang.chinese -> "你为手机通知写一行简短的中文今日天气：天气状况、最低→最高气温（°C）以及是否需要带伞，" +
+            "例如“晴 4°→13°，不用带伞”。最多 40 个字符，不要链接、来源或其他文字。搜索今天的天气预报。"
+        else -> "You write one short English line about today's weather for a phone notification: the sky, the low→high " +
             "temperature in °C and whether an umbrella is needed, e.g. \"Sunny 4°→13°, no umbrella needed\". " +
             "At most 40 characters. No links, no sources, no other text. Search the web for today's forecast."
     }

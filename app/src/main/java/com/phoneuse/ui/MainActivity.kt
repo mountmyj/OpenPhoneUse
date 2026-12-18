@@ -20,6 +20,14 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -110,6 +118,7 @@ import com.phoneuse.ui.home.runNudgeAction
 import com.phoneuse.ui.settings.NudgeSettingsScreen
 import com.phoneuse.ui.theme.PhoneUseTheme
 import com.phoneuse.ui.theme.isDark
+import com.phoneuse.ui.theme.PuAlert
 import com.phoneuse.ui.theme.pu
 import com.phoneuse.widget.WidgetLinks
 import com.phoneuse.widget.WidgetPrompt
@@ -120,6 +129,13 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
 private enum class Screen { CHAT, SETTINGS, USAGE, MEMORY, CONNECTORS, DIGEST, ROUTINES, NUDGES, DOCS }
+
+/** Navigation depth: 0 = chat, higher = pushed deeper (drives the slide direction of the spring transition). */
+private fun screenDepth(s: Screen): Int = when (s) {
+    Screen.CHAT -> 0
+    Screen.SETTINGS -> 1
+    Screen.USAGE, Screen.MEMORY, Screen.CONNECTORS, Screen.DIGEST, Screen.ROUTINES, Screen.NUDGES, Screen.DOCS -> 2
+}
 
 /** Width from which the conversation list stays on screen (unfolded Fold, tablets). */
 private val WIDE = FoldLayoutPolicy.WIDE_DP.dp
@@ -562,13 +578,13 @@ private fun AppRoot(
                 if (off) UnderstandScheduler.setEnabled(context, false)
             }
         }
-        androidx.compose.material3.AlertDialog(
-            onDismissRequest = { done(false) },
-            containerColor = pu.surface,
-            title = { androidx.compose.material3.Text(UnderstandText.NOTICE_TITLE, color = pu.text) },
-            text = { androidx.compose.material3.Text(UnderstandText.subtitle(authMode ?: com.phoneuse.app.AuthMode.CHATGPT), color = pu.text2) },
-            confirmButton = { androidx.compose.material3.TextButton(onClick = { done(false) }) { androidx.compose.material3.Text(UnderstandText.KEEP, color = pu.text) } },
-            dismissButton = { androidx.compose.material3.TextButton(onClick = { done(true) }) { androidx.compose.material3.Text(UnderstandText.TURN_OFF, color = pu.textSub) } },
+        PuAlert(
+            title = UnderstandText.NOTICE_TITLE,
+            body = UnderstandText.subtitle(authMode ?: com.phoneuse.app.AuthMode.CHATGPT),
+            confirm = UnderstandText.KEEP,
+            onConfirm = { done(false) },
+            onDismiss = { done(true) },
+            dismiss = UnderstandText.TURN_OFF,
         )
     }
 
@@ -763,7 +779,20 @@ private fun AppRoot(
             countExpired = { days -> AppGraph.expiredConversations(days) },
         )
 
-        when (screen) {
+        AnimatedContent(
+            targetState = screen,
+            transitionSpec = {
+                val forward = screenDepth(targetState) >= screenDepth(initialState)
+                if (forward) {
+                    (slideInHorizontally(spring(dampingRatio = 0.86f, stiffness = 380f)) { it / 3 } + fadeIn(tween(180))) togetherWith
+                        (slideOutHorizontally(tween(180)) { -it / 6 } + fadeOut(tween(140)))
+                } else {
+                    (slideInHorizontally(spring(dampingRatio = 0.86f, stiffness = 380f)) { -it / 3 } + fadeIn(tween(180))) togetherWith
+                        (slideOutHorizontally(tween(180)) { it / 3 } + fadeOut(tween(140)))
+                }
+            },
+            label = "screenTransition",
+        ) { target -> when (target) {
             Screen.ROUTINES -> Box(Modifier.fillMaxSize().windowInsetsPadding(topInsets), contentAlignment = Alignment.TopCenter) {
                 RoutinesScreen(
                     onBack = { leaveToDrawer() },
@@ -863,7 +892,7 @@ private fun AppRoot(
                         ModalDrawerSheet(
                             drawerState = drawerState,
                             modifier = Modifier.width(318.dp),
-                            drawerShape = RoundedCornerShape(topEnd = 28.dp, bottomEnd = 28.dp),
+                            drawerShape = RoundedCornerShape(topEnd = 16.dp, bottomEnd = 16.dp),
                             drawerContainerColor = c.surface,
                             windowInsets = WindowInsets(0, 0, 0, 0),
                         ) {
@@ -924,7 +953,7 @@ private fun AppRoot(
                     }
                 }
             }
-        }
+        } }
     }
 
     if (sheetOpen) {

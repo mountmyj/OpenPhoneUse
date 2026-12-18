@@ -21,6 +21,7 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
@@ -84,8 +85,12 @@ internal fun TodayWidgetPicker(layout: TodayLayout, onDismiss: () -> Unit, onPic
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+        shape = RoundedCornerShape(topStart = 16.dp, topEnd = 16.dp),
         containerColor = pu.bg,
         scrimColor = pu.scrim,
+        dragHandle = {
+            Box(Modifier.padding(top = 10.dp, bottom = 10.dp).size(36.dp, 5.dp).clip(RoundedCornerShape(3.dp)).background(pu.inputBorder))
+        },
     ) {
         val focus = LocalFocusManager.current
         val keyboard = LocalSoftwareKeyboardController.current
@@ -104,17 +109,25 @@ internal fun TodayWidgetPicker(layout: TodayLayout, onDismiss: () -> Unit, onPic
                 value = query, onValueChange = { query = it }, modifier = Modifier.fillMaxWidth(),
                 label = { Text(tr("Search widgets", "위젯 검색")) },
                 leadingIcon = { Icon(PuIcons.Search, null, Modifier.size(20.dp)) },
-                singleLine = true, shape = RoundedCornerShape(24.dp),
+                singleLine = true, shape = RoundedCornerShape(12.dp),
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
                 keyboardActions = KeyboardActions(onSearch = { focus.clearFocus() }),
+                colors = OutlinedTextFieldDefaults.colors(
+                    focusedContainerColor = pu.surface, unfocusedContainerColor = pu.surface,
+                    focusedBorderColor = pu.accent, unfocusedBorderColor = pu.line,
+                    focusedTextColor = pu.text, unfocusedTextColor = pu.text,
+                    focusedLabelColor = pu.accent, unfocusedLabelColor = pu.textSub,
+                    cursorColor = pu.accent,
+                    focusedLeadingIconColor = pu.textSub, unfocusedLeadingIconColor = pu.textSub,
+                ),
             )
             if (matches.isEmpty()) {
                 Text(tr("No matching widgets.", "일치하는 위젯이 없어요."), color = pu.textSub)
             } else {
-                Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(pu.surface)) {
+                Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(pu.surface)) {
                     for ((index, kind) in matches.withIndex()) {
                         key(kind) {
-                            if (index > 0) HorizontalDivider(color = pu.lineSoft)
+                            if (index > 0) HorizontalDivider(Modifier.padding(start = 16.dp), thickness = 0.5.dp, color = pu.line)
                             val open = expanded == kind
                             KindRow(kind, open) {
                                 expanded = if (open) null else kind

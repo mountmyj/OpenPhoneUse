@@ -49,6 +49,9 @@ import androidx.compose.ui.unit.sp
 import com.phoneuse.chat.Conversation
 import com.phoneuse.ui.theme.MonoStyle
 import com.phoneuse.ui.theme.PuIcons
+import com.phoneuse.ui.theme.PuAction
+import com.phoneuse.ui.theme.PuActionSheet
+import com.phoneuse.ui.theme.PuAlert
 import com.phoneuse.ui.theme.pu
 import java.time.ZoneId
 
@@ -229,69 +232,44 @@ fun DrawerContent(
     }
 
     menuFor?.let { conv ->
-        AlertDialog(
-            onDismissRequest = { menuFor = null },
-            containerColor = c.surface,
-            shape = RoundedCornerShape(22.dp),
-            title = { Text(conv.title.ifBlank { tr("New chat", "새 대화") }, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, color = c.text, maxLines = 1, overflow = TextOverflow.Ellipsis) },
-            text = {
-                Column {
-                    Text(
-                        tr("Rename", "이름 바꾸기"),
-                        Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).clickable(role = Role.Button) {
-                            menuFor = null
-                            renameText = conv.title
-                            renaming = conv
-                        }.padding(horizontal = 10.dp, vertical = 14.dp),
-                        fontSize = 15.sp,
-                        color = c.text,
-                    )
-                    Text(
-                        tr("Delete", "삭제"),
-                        Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).clickable(role = Role.Button) {
-                            menuFor = null
-                            confirmDelete = conv
-                        }.padding(horizontal = 10.dp, vertical = 14.dp),
-                        fontSize = 15.sp,
-                        color = c.danger,
-                    )
-                }
-            },
-            confirmButton = {
-                TextButton(onClick = { menuFor = null }) { Text(tr("Cancel", "취소"), color = c.text, fontSize = 15.sp) }
-            },
+        PuActionSheet(
+            title = conv.title.ifBlank { tr("New chat", "새 대화") },
+            actions = listOf(
+                PuAction(tr("Rename", "이름 바꾸기", "重命名")) {
+                    menuFor = null
+                    renameText = conv.title
+                    renaming = conv
+                },
+                PuAction(tr("Delete", "삭제", "删除"), destructive = true) {
+                    menuFor = null
+                    confirmDelete = conv
+                },
+            ),
+            onDismiss = { menuFor = null },
         )
     }
 
     renaming?.let { conv ->
-        AlertDialog(
-            onDismissRequest = { renaming = null },
-            containerColor = c.surface,
-            shape = RoundedCornerShape(22.dp),
-            title = { Text(tr("Rename chat", "대화 이름 바꾸기"), fontSize = 18.sp, fontWeight = FontWeight.Bold, color = c.text) },
-            text = {
-                BasicTextField(
-                    renameText,
-                    { renameText = it.take(TITLE_MAX) },
-                    singleLine = true,
-                    textStyle = androidx.compose.ui.text.TextStyle(fontFamily = com.phoneuse.ui.theme.PlexSans, fontSize = 15.sp, color = c.text),
-                    cursorBrush = androidx.compose.ui.graphics.SolidColor(c.accent),
-                    modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).border(1.dp, c.inputBorder, RoundedCornerShape(12.dp)).padding(horizontal = 12.dp, vertical = 12.dp),
-                )
+        PuAlert(
+            title = tr("Rename chat", "대화 이름 바꾸기", "重命名会话"),
+            confirm = tr("Save", "저장", "保存"),
+            onConfirm = {
+                if (renameText.isNotBlank()) {
+                    onRename(conv.id, renameText.trim())
+                    renaming = null
+                }
             },
-            confirmButton = {
-                TextButton(
-                    onClick = {
-                        onRename(conv.id, renameText.trim())
-                        renaming = null
-                    },
-                    enabled = renameText.isNotBlank(),
-                ) { Text(tr("Save", "저장"), color = if (renameText.isNotBlank()) c.accentText else c.textSub, fontWeight = FontWeight.SemiBold, fontSize = 15.sp) }
-            },
-            dismissButton = {
-                TextButton(onClick = { renaming = null }) { Text(tr("Cancel", "취소"), color = c.text, fontSize = 15.sp) }
-            },
-        )
+            onDismiss = { renaming = null },
+        ) {
+            BasicTextField(
+                renameText,
+                { renameText = it.take(TITLE_MAX) },
+                singleLine = true,
+                textStyle = androidx.compose.ui.text.TextStyle(fontFamily = com.phoneuse.ui.theme.PlexSans, fontSize = 15.sp, color = c.text),
+                cursorBrush = androidx.compose.ui.graphics.SolidColor(c.accent),
+                modifier = Modifier.padding(top = 12.dp).fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(c.lineSoft).border(1.dp, c.inputBorder, RoundedCornerShape(10.dp)).padding(horizontal = 12.dp, vertical = 10.dp),
+            )
+        }
     }
 
     if (confirmClearAll) {
@@ -351,18 +329,5 @@ private fun ConversationRow(conv: Conversation, selected: Boolean, time: String,
 /** A plain confirmation dialog whose confirm action is drawn in the danger colour. */
 @Composable
 fun DeleteDialog(title: String, body: String, confirm: String, onConfirm: () -> Unit, onDismiss: () -> Unit) {
-    val c = pu
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        containerColor = c.surface,
-        shape = RoundedCornerShape(22.dp),
-        title = { Text(title, fontSize = 18.sp, fontWeight = FontWeight.Bold, color = c.text) },
-        text = { Text(body, fontSize = 14.5.sp, lineHeight = 21.sp, color = c.text2) },
-        confirmButton = {
-            TextButton(onClick = onConfirm) { Text(confirm, color = c.danger, fontWeight = FontWeight.SemiBold, fontSize = 15.sp) }
-        },
-        dismissButton = {
-            TextButton(onClick = onDismiss) { Text(tr("Cancel", "취소"), color = c.text, fontSize = 15.sp) }
-        },
-    )
+    PuAlert(title = title, body = body, confirm = confirm, onConfirm = onConfirm, onDismiss = onDismiss, destructive = true)
 }

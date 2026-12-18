@@ -35,6 +35,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -87,8 +88,7 @@ fun Composer(
     val shape = RoundedCornerShape(26.dp)
     val border by animateColorAsState(
         when {
-            listening -> c.accentBorder
-            running -> c.line
+            listening || running -> c.accentBorder
             else -> c.inputBorder
         },
         label = "composerBorder",
@@ -96,9 +96,15 @@ fun Composer(
     Box(
         modifier
             .fillMaxWidth()
-            .then(if (running) Modifier.shadow(3.dp, shape, ambientColor = c.text, spotColor = c.text) else Modifier)
+            .then(if (running) Modifier.shadow(6.dp, shape, ambientColor = c.accent, spotColor = c.accent) else Modifier)
             .clip(shape)
-            .background(c.surface)
+            .background(
+                if (running) {
+                    Brush.horizontalGradient(listOf(c.accentSoft.copy(alpha = if (c.dark) 0.55f else 0.45f), c.surface))
+                } else {
+                    Brush.linearGradient(listOf(c.surface, c.surface))
+                },
+            )
             .border(1.dp, border, shape)
             .padding(5.dp),
     ) {

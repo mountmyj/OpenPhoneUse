@@ -16,10 +16,7 @@ import androidx.compose.ui.unit.Density
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.googlefonts.Font
-import androidx.compose.ui.text.googlefonts.GoogleFont
 import androidx.compose.ui.unit.sp
-import com.phoneuse.R
 import com.phoneuse.app.ThemeMode
 
 /** Design tokens for the light and dark themes. */
@@ -40,6 +37,8 @@ data class PuColors(
     val primary: Color,
     val onPrimary: Color,
     val accent: Color,
+    /** Second stop of the AI gradient ([accent] is the first). */
+    val accentEnd: Color,
     val accentText: Color,
     val accentSoft: Color,
     val accentBorder: Color,
@@ -61,6 +60,8 @@ data class PuColors(
     val switchOff: Color,
     val radioOff: Color,
     val scrim: Color,
+    /** Ambient/spot colour for card shadows. */
+    val shadow: Color,
     val glow: Color,
     val agentDot: Color,
     val liveBg: Color,
@@ -74,94 +75,100 @@ data class PuColors(
     val guessBg: Color,
 )
 
+/** Apple iOS system palette (light). Alpha-free tokens so every existing screen inherits the new look. */
 val LightPu = PuColors(
     dark = false,
-    bg = Color(0xFFF2F2EF),
+    bg = Color(0xFFF2F2F7),
     surface = Color(0xFFFFFFFF),
-    line = Color(0xFFE3E3DE),
-    lineSoft = Color(0xFFECECE8),
-    inputBorder = Color(0xFFDADAD4),
-    text = Color(0xFF171816),
-    textSub = Color(0xFF5F605A),
-    text2 = Color(0xFF3B3C37),
-    bubble = Color(0xFFE6E6E0),
-    primary = Color(0xFF171816),
+    line = Color(0xFFE5E5EA),
+    lineSoft = Color(0xFFEFEFF4),
+    inputBorder = Color(0xFFC7C7CC),
+    text = Color(0xFF000000),
+    textSub = Color(0xFF636366),
+    text2 = Color(0xFF3C3C43),
+    bubble = Color(0xFFE9E9EB),
+    primary = Color(0xFF007AFF),
     onPrimary = Color(0xFFFFFFFF),
-    accent = Color(0xFFE4572E),
-    accentText = Color(0xFFB23C14),
-    accentSoft = Color(0xFFFCEDE7),
-    accentBorder = Color(0xFFF3CDBE),
-    danger = Color(0xFFB42318),
-    dangerSoft = Color(0xFFFEF0EE),
-    dangerBorder = Color(0xFFF3C9C3),
-    money = Color(0xFFB23C14),
-    moneySoft = Color(0xFFFCEDE7),
-    moneyBorder = Color(0xFFF3CDBE),
-    secure = Color(0xFF171816),
-    secureSoft = Color(0xFFF2F2EF),
-    secureBorder = Color(0xFFE3E3DE),
-    success = Color(0xFF171816),
-    sunken = Color(0xFFF2F2EF),
-    chip = Color(0xFFF7F7F4),
-    segmentBg = Color(0xFFECECE8),
+    accent = Color(0xFF007AFF),
+    accentEnd = Color(0xFF5AC8FA),
+    accentText = Color(0xFF0062CC),
+    accentSoft = Color(0xFFE8F2FF),
+    accentBorder = Color(0xFFB8D8FF),
+    danger = Color(0xFFFF3B30),
+    dangerSoft = Color(0xFFFFECEB),
+    dangerBorder = Color(0xFFFFC9C4),
+    money = Color(0xFF007AFF),
+    moneySoft = Color(0xFFE8F2FF),
+    moneyBorder = Color(0xFFB8D8FF),
+    secure = Color(0xFF1C1C1E),
+    secureSoft = Color(0xFFF2F2F7),
+    secureBorder = Color(0xFFE5E5EA),
+    success = Color(0xFF34C759),
+    sunken = Color(0xFFF2F2F7),
+    chip = Color(0xFFF2F2F7),
+    segmentBg = Color(0xFFE9E9EB),
     segmentOn = Color(0xFFFFFFFF),
-    switchOff = Color(0xFFC9C9C2),
-    radioOff = Color(0xFFA5A69F),
-    scrim = Color(0x5214161A),
-    glow = Color(0xFFE4572E),
-    agentDot = Color(0xFFE4572E),
-    liveBg = Color(0xFFFCEDE7),
-    liveBorder = Color(0xFFF3CDBE),
-    liveText = Color(0xFFB23C14),
-    memory = Color(0xFF5F605A),
-    memorySoft = Color(0xFFECECE8),
-    memoryText = Color(0xFF171816),
-    guessBg = Color(0xFFFFF8F6),
+    switchOff = Color(0xFFE9E9EB),
+    radioOff = Color(0xFFC7C7CC),
+    scrim = Color(0x66000000),
+    shadow = Color(0x1A000000),
+    glow = Color(0xFF007AFF),
+    agentDot = Color(0xFF007AFF),
+    liveBg = Color(0xFFE8F2FF),
+    liveBorder = Color(0xFFB8D8FF),
+    liveText = Color(0xFF0062CC),
+    memory = Color(0xFF5856D6),
+    memorySoft = Color(0xFFEEEDFB),
+    memoryText = Color(0xFF3634A3),
+    guessBg = Color(0xFFFFF8E1),
 )
 
+/** Apple iOS system palette (dark). */
 val DarkPu = PuColors(
     dark = true,
-    bg = Color(0xFF0E1013),
-    surface = Color(0xFF171A1F),
-    line = Color(0xFF2A2F37),
-    lineSoft = Color(0xFF242932),
-    inputBorder = Color(0xFF2A2F37),
-    text = Color(0xFFECEEF2),
-    textSub = Color(0xFF9BA3AF),
-    text2 = Color(0xFFC3C9D2),
-    bubble = Color(0xFF252B36),
-    primary = Color(0xFFECEEF2),
-    onPrimary = Color(0xFF0E1013),
-    accent = Color(0xFFE4572E),
-    accentText = Color(0xFFFFB59A),
-    accentSoft = Color(0xFF3A2219),
-    accentBorder = Color(0xFF5A3324),
-    danger = Color(0xFFFF8A7A),
-    dangerSoft = Color(0xFF3A1B18),
-    dangerBorder = Color(0xFF5C2A24),
-    money = Color(0xFFFFB59A),
-    moneySoft = Color(0xFF3A2219),
-    moneyBorder = Color(0xFF5A3324),
-    secure = Color(0xFFECEEF2),
-    secureSoft = Color(0xFF1F232A),
-    secureBorder = Color(0xFF2A2F37),
-    success = Color(0xFFECEEF2),
-    sunken = Color(0xFF1F232A),
-    chip = Color(0xFF1E2228),
-    segmentBg = Color(0xFF22262D),
-    segmentOn = Color(0xFF353B45),
-    switchOff = Color(0xFF3A404A),
-    radioOff = Color(0xFF5C636E),
+    bg = Color(0xFF000000),
+    surface = Color(0xFF1C1C1E),
+    line = Color(0xFF38383A),
+    lineSoft = Color(0xFF2C2C2E),
+    inputBorder = Color(0xFF48484A),
+    text = Color(0xFFFFFFFF),
+    textSub = Color(0xFF98989F),
+    text2 = Color(0xFFAEAEB2),
+    bubble = Color(0xFF2C2C2E),
+    primary = Color(0xFF0A84FF),
+    onPrimary = Color(0xFFFFFFFF),
+    accent = Color(0xFF0A84FF),
+    accentEnd = Color(0xFF64D2FF),
+    accentText = Color(0xFF64D2FF),
+    accentSoft = Color(0xFF0F2A47),
+    accentBorder = Color(0xFF1C4B7A),
+    danger = Color(0xFFFF453A),
+    dangerSoft = Color(0xFF3A1512),
+    dangerBorder = Color(0xFF5C221C),
+    money = Color(0xFF64D2FF),
+    moneySoft = Color(0xFF0E2A3D),
+    moneyBorder = Color(0xFF1E4A66),
+    secure = Color(0xFFFFFFFF),
+    secureSoft = Color(0xFF1C1C1E),
+    secureBorder = Color(0xFF38383A),
+    success = Color(0xFF30D158),
+    sunken = Color(0xFF2C2C2E),
+    chip = Color(0xFF2C2C2E),
+    segmentBg = Color(0xFF2C2C2E),
+    segmentOn = Color(0xFF636366),
+    switchOff = Color(0xFF39393D),
+    radioOff = Color(0xFF5C5C60),
     scrim = Color(0x8C000000),
-    glow = Color(0xFFE4572E),
-    agentDot = Color(0xFFE4572E),
-    liveBg = Color(0xFF3A2219),
-    liveBorder = Color(0xFF5A3324),
-    liveText = Color(0xFFFFB59A),
-    memory = Color(0xFF9BA3AF),
-    memorySoft = Color(0xFF22262D),
-    memoryText = Color(0xFFECEEF2),
-    guessBg = Color(0xFF2A201C),
+    shadow = Color(0x80000000),
+    glow = Color(0xFF0A84FF),
+    agentDot = Color(0xFF0A84FF),
+    liveBg = Color(0xFF102A43),
+    liveBorder = Color(0xFF1F4B73),
+    liveText = Color(0xFF64D2FF),
+    memory = Color(0xFF5E5CE6),
+    memorySoft = Color(0xFF232346),
+    memoryText = Color(0xFFA5A4FF),
+    guessBg = Color(0xFF2C2317),
 )
 
 val LocalPu = staticCompositionLocalOf { LightPu }
@@ -170,30 +177,35 @@ val LocalPu = staticCompositionLocalOf { LightPu }
 val pu: PuColors
     @Composable get() = LocalPu.current
 
-private val fontProvider = GoogleFont.Provider(
-    providerAuthority = "com.google.android.gms.fonts",
-    providerPackage = "com.google.android.gms",
-    certificates = R.array.com_google_android_gms_fonts_certs,
-)
+/**
+ * Bundled Noto Sans SC (variable weight, OFL): a clean Apple-like sans for Latin and CJK that ignores a
+ * handwritten system font chosen in the phone's theme.
+ */
+val PlexSans: FontFamily = listOf(
+    FontWeight.Light to 300,
+    FontWeight.Normal to 400,
+    FontWeight.Medium to 500,
+    FontWeight.SemiBold to 600,
+    FontWeight.Bold to 700,
+    FontWeight.ExtraBold to 800,
+).map { (weight, axis) ->
+    androidx.compose.ui.text.font.Font(
+        resId = com.phoneuse.R.font.noto_sans_sc,
+        weight = weight,
+        variationSettings = androidx.compose.ui.text.font.FontVariation.Settings(
+            androidx.compose.ui.text.font.FontVariation.weight(axis),
+        ),
+    )
+}.let { FontFamily(it) }
 
-/** IBM Plex Sans KR, downloaded on demand; text falls back to the system sans-serif until (or unless) it loads. */
-val PlexSans = FontFamily(
-    listOf(FontWeight.Normal, FontWeight.Medium, FontWeight.SemiBold, FontWeight.Bold).map { w ->
-        Font(GoogleFont("IBM Plex Sans KR"), fontProvider, w)
-    },
-)
 
-/** IBM Plex Mono for times, distances and counts. */
-val PlexMono = FontFamily(
-    listOf(FontWeight.Normal, FontWeight.Medium, FontWeight.SemiBold).map { w ->
-        Font(GoogleFont("IBM Plex Mono"), fontProvider, w)
-    },
-)
+/** Tabular-figure numbers for times, distances and counts (same clean sans, never the vendor's handwriting font). */
+val PlexMono = PlexSans
 
 /** Tabular figures, as the boards' `.mono` class. */
 val MonoStyle = TextStyle(fontFamily = PlexMono, fontFeatureSettings = "tnum")
 
-private val BaseText = TextStyle(fontFamily = PlexSans, fontSize = 15.sp, lineHeight = 24.sp)
+private val BaseText = TextStyle(fontFamily = PlexSans, fontSize = 15.sp, lineHeight = 22.sp)
 
 private val PuTypography = Typography().let { t ->
     Typography(

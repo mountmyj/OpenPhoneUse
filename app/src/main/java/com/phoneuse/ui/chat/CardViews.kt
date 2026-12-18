@@ -59,17 +59,17 @@ fun RiskCategory.look(c: PuColors): CategoryLook = when (this) {
 fun CardShell(
     modifier: Modifier = Modifier,
     border: Color = pu.line,
-    radius: Dp = 22.dp,
+    radius: Dp = 16.dp,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val shape = RoundedCornerShape(radius)
     Column(
         modifier
             .fillMaxWidth()
-            .shadow(10.dp, shape, ambientColor = Color(0x2914161A), spotColor = Color(0x2914161A))
+            .shadow(2.dp, shape, ambientColor = pu.shadow, spotColor = pu.shadow)
             .clip(shape)
             .background(pu.surface)
-            .border(1.dp, border, shape)
+            .border(0.5.dp, border, shape)
             .padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
         content = content,

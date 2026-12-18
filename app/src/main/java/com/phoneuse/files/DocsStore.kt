@@ -22,12 +22,22 @@ class DocsStore(private val dir: File) {
 
     fun read(name: String): String? = file(name).takeIf { it.isFile }?.readText()
 
-    fun write(name: String, text: String): Doc {
+    /** Writes [name]; when an existing doc is renamed ([from] is its old name), the old file is removed. */
+    fun write(name: String, text: String, from: String? = null): Doc {
         val file = file(name)
+        val old = from?.let { file(it) }
+        if (old != null && old != file) {
+            require(old.isFile) { "no doc named '$from'" }
+            require(!file.exists()) { "a doc named '$name' already exists" }
+        }
         file.parentFile?.mkdirs()
         file.writeText(text)
+        if (old != null && old != file) old.delete()
         return Doc(file.nameWithoutExtension, text.length, file.lastModified())
     }
+
+    /** Removes the doc; false when it was not there. */
+    fun delete(name: String): Boolean = file(name).delete()
 
     /** [write] with [text] after what the doc holds now (a new doc starts with it). */
     fun append(name: String, text: String): Doc {

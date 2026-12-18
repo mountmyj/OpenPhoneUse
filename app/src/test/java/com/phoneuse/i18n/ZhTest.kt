@@ -3,9 +3,15 @@ package com.phoneuse.i18n
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertTrue
 import org.junit.Test
+import com.phoneuse.proactive.BriefingText
+import com.phoneuse.proactive.NudgeAction
+import com.phoneuse.proactive.NudgeKind
 import com.phoneuse.routine.RoutineText
+import com.phoneuse.understand.ParcelStage
 import java.time.DayOfWeek
+import java.time.ZoneId
 
 /**
  * The main screens in Chinese: a string that is missing from the dictionary falls back to English, so these are
@@ -123,5 +129,42 @@ class ZhTest {
         assertEquals("星期一", RoutineText.days(setOf(DayOfWeek.MONDAY)))
         assertEquals("周一、周三", RoutineText.days(setOf(DayOfWeek.MONDAY, DayOfWeek.WEDNESDAY)))
         assertEquals("30 分钟", RoutineText.minutes(30))
+    }
+
+    @Test
+    fun proactiveHelpIsChinese() {
+        Lang.setOverride(AppLanguage.CHINESE)
+        fun isChinese(s: String) = s.any { it.code in 0x4e00..0x9fff }
+        val labels = listOf(
+            NudgeKind.BRIEFING to "早晨简报",
+            NudgeKind.LEAVE to "该出发了",
+            NudgeKind.REPLY to "还没回复",
+            NudgeKind.ANNIVERSARY to "纪念日",
+            NudgeKind.DELIVERY to "快递 · 支付",
+            NudgeKind.UNUSUAL_PAYMENT to "异常支付",
+            NudgeKind.TODO to "待办到期",
+            NudgeKind.ROUTINE to "重复请求 → 例行任务建议",
+        )
+        for ((kind, zh) in labels) {
+            assertEquals(zh, kind.label)
+            assertTrue(kind.sub, isChinese(kind.sub))
+        }
+        assertEquals("稍后", NudgeAction.later().label)
+        assertEquals("早上好", BriefingText.TITLE)
+        assertEquals("已揽收", ParcelStage.RECEIVED.label())
+        assertTrue(isChinese(BriefingText.WEATHER_INSTRUCTIONS))
+        assertEquals(
+            "今天没有剩下的日程。 今天有 1 个快递送达。 夜间有 2 条消息需要回复。",
+            BriefingText.body(emptyList(), 1, 2, ZoneId.of("Asia/Shanghai")),
+        )
+    }
+
+    @Test
+    fun proactiveHelpStaysEnglishByDefault() {
+        Lang.setOverride(AppLanguage.ENGLISH)
+        assertEquals("Morning briefing", NudgeKind.BRIEFING.label)
+        assertEquals("Later", NudgeAction.later().label)
+        assertEquals("Good morning", BriefingText.TITLE)
+        assertEquals("Received", ParcelStage.RECEIVED.label())
     }
 }
